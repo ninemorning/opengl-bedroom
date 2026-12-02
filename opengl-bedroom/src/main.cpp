@@ -17,7 +17,8 @@ const float ROOM_W = 7.0f;
 const float ROOM_H = 3.0f;
 const float ROOM_D = 5.5f;
 const float WALL_TILE = 0.5f;
-const int SNOW_COUNT = 30000;
+const int SNOW_COUNT = 45000;
+const int SPARK_COUNT = 400;
 const float SNOW_HEIGHT = 10.0f;
 const float FURNITURE_SCALE = 1.8f;
 
@@ -58,6 +59,11 @@ bool w2WasDown = false;
 bool w3WasDown = false;
 bool w4WasDown = false;
 bool w5WasDown = false;
+
+bool gWasDown = false;
+float precip = 0.6f;
+float fireLevel = 1.0f;
+float sparkBurst = 0.0f;
 
 bool moving = false;
 bool running = false;
@@ -171,6 +177,19 @@ void processInput(GLFWwindow* window, float dt)
     if (keyPressedOnce(window, GLFW_KEY_3, w3WasDown)) weather = 2;
     if (keyPressedOnce(window, GLFW_KEY_4, w4WasDown)) weather = 3;
     if (keyPressedOnce(window, GLFW_KEY_5, w5WasDown)) weather = 4;
+
+    if (glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS) precip = glm::min(precip + dt * 0.4f, 1.0f);
+    if (glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS) precip = glm::max(precip - dt * 0.4f, 0.05f);
+
+    if (keyPressedOnce(window, GLFW_KEY_G, gWasDown))
+    {
+        glm::vec3 fireplacePos(2.6f, 0.6f, -1.0f);
+        if (glm::distance(camera.position, fireplacePos) < 3.0f)
+        {
+            fireLevel = glm::min(fireLevel + 0.6f, 2.5f);
+            sparkBurst = 1.0f;
+        }
+    }
 
     if (keyPressedOnce(window, GLFW_KEY_E, eWasDown))
     {
@@ -467,6 +486,38 @@ unsigned int createStars(int count)
     return vao;
 }
 
+unsigned int createSparks(int count)
+{
+    std::mt19937 rng(5);
+    std::uniform_real_distribution<float> distX(2.52f, 2.72f);
+    std::uniform_real_distribution<float> distZ(-1.3f, -0.7f);
+    std::uniform_real_distribution<float> dist01(0.0f, 1.0f);
+
+    std::vector<float> data;
+    data.reserve(count * 5);
+    for (int i = 0; i < count; i++)
+    {
+        data.push_back(distX(rng));
+        data.push_back(dist01(rng));
+        data.push_back(distZ(rng));
+        data.push_back(0.35f + 0.5f * dist01(rng));
+        data.push_back(dist01(rng));
+    }
+
+    unsigned int vao, vbo;
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, data.size() * sizeof(float), data.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glBindVertexArray(0);
+    return vao;
+}
+
 glm::mat4 makeModel(glm::vec3 t, float angle, glm::vec3 axis, glm::vec3 s)
 {
     glm::mat4 m(1.0f);
@@ -570,6 +621,8 @@ int main()
     Shader skyShader("shaders/sky.vert", "shaders/sky.frag");
     Shader starShader("shaders/star.vert", "shaders/star.frag");
     unsigned int stars = createStars(STAR_COUNT);
+    Shader sparkShader("shaders/spark.vert", "shaders/spark.frag");
+    unsigned int sparks = createSparks(SPARK_COUNT);
     unsigned int emptyVAO;
     glGenVertexArrays(1, &emptyVAO);
     unsigned int quad = createQuad();
@@ -869,6 +922,10 @@ int main()
 
     float bobPhase = 0.0f;
     float bobAmp = 0.0f;
+    float fallTime = 0.0f;
+    glm::vec2 windOffset(0.0f);
+    int shownPrecip = -1;
+    int shownFire = -1;
 
     float lastFrame = 0.0f;
     while (!glfwWindowShouldClose(window))
@@ -884,6 +941,27 @@ int main()
         bobAmp += (targetBob - bobAmp) * glm::min(dt * 10.0f, 1.0f);
         if (moving) bobPhase += dt * (running ? 14.0f : 9.0f);
 
+        float speedScale = 0.7f + 0.5f * precip;
+        fallTime += dt * speedScale;
+        float gust = 0.6f + 0.3f * std::sin(now * 0.35f) + 0.15f * std::sin(now * 1.7f + 0.8f);
+        glm::vec2 wind = glm::vec2(1.0f, 0.35f) * (2.5f * precip * precip * gust);
+        windOffset += wind * dt;
+        float density = 0.15f + 0.85f * precip;
+        float sizeScale = 0.6f + 0.65f * precip;
+
+        fireLevel = glm::max(fireLevel - dt * 0.015f, 0.4f);
+        sparkBurst = glm::max(sparkBurst - dt * 0.8f, 0.0f);
+
+        int precipPct = (int)(precip * 100.0f + 0.5f);
+        int firePct = (int)(fireLevel * 100.0f + 0.5f);
+        if (precipPct != shownPrecip || firePct / 10 != shownFire / 10)
+        {
+            shownPrecip = precipPct;
+            shownFire = firePct;
+            std::string title = "Snow Cabin  |  Snow/Rain " + std::to_string(precipPct) + "%  |  Fire " + std::to_string(firePct) + "%";
+            glfwSetWindowTitle(window, title.c_str());
+        }
+
         float targetAngle = doorOpen ? 95.0f : 0.0f;
         doorAngle += (targetAngle - doorAngle) * glm::min(dt * 6.0f, 1.0f);
 
@@ -896,7 +974,8 @@ int main()
         }
 
         float flicker = 0.35f * std::sin(now * 7.3f) + 0.2f * std::sin(now * 13.1f + 1.3f) + 0.1f * std::sin(now * 23.7f);
-        glows[0].emissive = fireColor * (2.0f + 0.5f * flicker);
+        flicker *= 0.7f + 0.3f * fireLevel;
+        glows[0].emissive = fireColor * (2.0f + 0.5f * flicker) * (0.5f + 0.5f * fireLevel);
         deskLamp.setEmissive("lamp", lampOn ? shadeGlow : glm::vec3(0.0f));
         ceilingLamp.setEmissive("lamp", ceilingOn ? shadeGlow : glm::vec3(0.0f));
 
@@ -1001,7 +1080,7 @@ int main()
         shader.setFloat("lightIntensity[1]", lampOn ? 1.2f : 0.0f);
         shader.setVec3("lightPos[2]", firePos);
         shader.setVec3("lightColor[2]", fireColor);
-        shader.setFloat("lightIntensity[2]", 1.4f + flicker);
+        shader.setFloat("lightIntensity[2]", (1.4f + flicker) * (0.4f + 0.6f * fireLevel));
 
         for (int i = 0; i < 4; i++)
         {
@@ -1091,6 +1170,10 @@ int main()
             particleShader.setMat4("projection", projection);
             particleShader.setMat4("view", view);
             particleShader.setFloat("time", now);
+            particleShader.setFloat("fall", fallTime);
+            particleShader.setVec2("windOffset", weather == 0 ? windOffset : windOffset * 2.0f);
+            particleShader.setFloat("density", density);
+            particleShader.setFloat("sizeScale", sizeScale);
             particleShader.setFloat("baseY", 0.0f);
             particleShader.setFloat("height", SNOW_HEIGHT);
             particleShader.setFloat("pointScale", projection[1][1] * fbH * 0.5f);
@@ -1104,15 +1187,27 @@ int main()
         flameShader.setMat4("projection", projection);
         flameShader.setMat4("view", view);
         flameShader.setFloat("time", now);
-        flameShader.setFloat("intensity", 1.2f + 0.3f * flicker);
+        flameShader.setFloat("intensity", (1.2f + 0.3f * flicker) * (0.6f + 0.4f * fireLevel));
+        glm::vec2 flameScale(0.7f + 0.3f * fireLevel, 0.5f + 0.5f * fireLevel);
         glBindVertexArray(billboard);
         for (const Flame& f : flames)
         {
             flameShader.setVec3("center", f.center);
-            flameShader.setVec2("size", f.size);
+            flameShader.setVec2("size", f.size * flameScale);
             flameShader.setFloat("seed", f.seed);
             glDrawArrays(GL_TRIANGLES, 0, 6);
         }
+
+        sparkShader.use();
+        sparkShader.setMat4("projection", projection);
+        sparkShader.setMat4("view", view);
+        sparkShader.setFloat("time", now);
+        sparkShader.setFloat("amount", glm::clamp(0.08f + 0.25f * (fireLevel - 0.4f) + 0.6f * sparkBurst, 0.0f, 1.0f));
+        sparkShader.setFloat("rise", glm::min(0.45f + 0.2f * fireLevel, 0.85f));
+        sparkShader.setFloat("pointScale", projection[1][1] * fbH * 0.5f);
+        sparkShader.setFloat("brightness", 1.0f + sparkBurst);
+        glBindVertexArray(sparks);
+        glDrawArrays(GL_POINTS, 0, SPARK_COUNT);
 
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         shader.use();

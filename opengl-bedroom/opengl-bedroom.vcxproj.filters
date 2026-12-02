@@ -67,5 +67,11 @@
     <None Include="shaders\star.vert">
       <Filter>资源文件</Filter>
     </None>
+    <None Include="shaders\spark.frag">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="shaders\spark.vert">
+      <Filter>资源文件</Filter>
+    </None>
   </ItemGroup>
 </Project>
