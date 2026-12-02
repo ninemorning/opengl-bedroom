@@ -49,7 +49,23 @@
     <None Include="shaders\snow.frag">
       <Filter>资源文件</Filter>
     </None>
-    <None Include="rain.vert" />
-    <None Include="rain.frag" />
+    <None Include="shaders\sky.frag">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="shaders\sky.vert">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="shaders\rain.frag">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="shaders\rain.vert">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="shaders\star.frag">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="shaders\star.vert">
+      <Filter>资源文件</Filter>
+    </None>
   </ItemGroup>
 </Project>

@@ -28,6 +28,11 @@ const float DOOR_Z = 2.72f;
 const float PLAYER_R = 0.15f;
 const float SNOWMAN_X = 1.2f;
 const float SNOWMAN_Z = 3.6f;
+const int STAR_COUNT = 1500;
+const float WALK_SPEED = 2.5f;
+const float RUN_SPEED = 6.0f;
+const float WALK_FOV = 60.0f;
+const float RUN_FOV = 70.0f;
 
 Camera camera(glm::vec3(-1.0f, 1.6f, 0.8f));
 float lastX = 640.0f;
@@ -51,6 +56,11 @@ int weather = 0;
 bool w1WasDown = false;
 bool w2WasDown = false;
 bool w3WasDown = false;
+bool w4WasDown = false;
+bool w5WasDown = false;
+
+bool moving = false;
+bool running = false;
 
 struct Surface
 {
@@ -104,7 +114,13 @@ std::vector<AABB> colliders = {
     { glm::vec3(-3.2f, 0, -2.3f), glm::vec3(-2.0f, 2.0f, -1.1f) },
     { glm::vec3(-0.2f, 0, -2.5f), glm::vec3(1.2f, 1.5f, -1.5f) },
     { glm::vec3(0.0f, 0, 1.0f), glm::vec3(1.2f, 1.5f, 2.0f) },
-    { glm::vec3(2.3f, 0, -1.8f), glm::vec3(3.5f, 3.0f, -0.2f) }
+    { glm::vec3(2.3f, 0, -1.8f), glm::vec3(3.5f, 3.0f, -0.2f) },
+
+    { glm::vec3(-40.0f, 0, 3.9f), glm::vec3(-2.35f, 10.0f, 4.0f) },
+    { glm::vec3(-0.95f, 0, 3.9f), glm::vec3(40.0f, 10.0f, 4.0f) },
+    { glm::vec3(-2.45f, 0, ROOM_D / 2), glm::vec3(-2.35f, 10.0f, 4.0f) },
+    { glm::vec3(-0.95f, 0, ROOM_D / 2), glm::vec3(-0.85f, 10.0f, 4.0f) },
+    { glm::vec3(-40.0f, 0, 10.3f), glm::vec3(40.0f, 10.0f, 10.4f) }
 };
 
 AABB doorGap = { glm::vec3(DOOR_X0, 0, ROOM_D / 2 - 0.2f), glm::vec3(DOOR_X1, ROOM_H, ROOM_D / 2) };
@@ -153,6 +169,8 @@ void processInput(GLFWwindow* window, float dt)
     if (keyPressedOnce(window, GLFW_KEY_1, w1WasDown)) weather = 0;
     if (keyPressedOnce(window, GLFW_KEY_2, w2WasDown)) weather = 1;
     if (keyPressedOnce(window, GLFW_KEY_3, w3WasDown)) weather = 2;
+    if (keyPressedOnce(window, GLFW_KEY_4, w4WasDown)) weather = 3;
+    if (keyPressedOnce(window, GLFW_KEY_5, w5WasDown)) weather = 4;
 
     if (keyPressedOnce(window, GLFW_KEY_E, eWasDown))
     {
@@ -204,7 +222,17 @@ void processInput(GLFWwindow* window, float dt)
         }
     }
 
-    if (inBed || onSofa) return;
+    if (inBed || onSofa)
+    {
+        moving = false;
+        running = false;
+        return;
+    }
+
+    moving = glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS ||
+        glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS;
+    running = moving && (glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS || glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS);
+    camera.speed = running ? RUN_SPEED : WALK_SPEED;
 
     glm::vec3 oldPos = camera.position;
     if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) camera.move(Move::Forward, dt);
@@ -404,6 +432,41 @@ unsigned int createSnow(int count)
     return vao;
 }
 
+unsigned int createStars(int count)
+{
+    std::mt19937 rng(99);
+    std::uniform_real_distribution<float> distY(0.04f, 1.0f);
+    std::uniform_real_distribution<float> distA(0.0f, 6.2832f);
+    std::uniform_real_distribution<float> dist01(0.0f, 1.0f);
+
+    std::vector<float> data;
+    data.reserve(count * 5);
+    for (int i = 0; i < count; i++)
+    {
+        float y = distY(rng);
+        float a = distA(rng);
+        float r = std::sqrt(1.0f - y * y);
+        data.push_back(r * std::cos(a));
+        data.push_back(y);
+        data.push_back(r * std::sin(a));
+        data.push_back(dist01(rng) > 0.96f ? 4.0f : 1.5f + 1.5f * dist01(rng));
+        data.push_back(dist01(rng));
+    }
+
+    unsigned int vao, vbo;
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, data.size() * sizeof(float), data.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glBindVertexArray(0);
+    return vao;
+}
+
 glm::mat4 makeModel(glm::vec3 t, float angle, glm::vec3 axis, glm::vec3 s)
 {
     glm::mat4 m(1.0f);
@@ -504,6 +567,11 @@ int main()
     Shader flameShader("shaders/flame.vert", "shaders/flame.frag");
     Shader snowShader("shaders/snow.vert", "shaders/snow.frag");
     Shader rainShader("shaders/rain.vert", "shaders/rain.frag");
+    Shader skyShader("shaders/sky.vert", "shaders/sky.frag");
+    Shader starShader("shaders/star.vert", "shaders/star.frag");
+    unsigned int stars = createStars(STAR_COUNT);
+    unsigned int emptyVAO;
+    glGenVertexArrays(1, &emptyVAO);
     unsigned int quad = createQuad();
     unsigned int cube = createCube();
     unsigned int billboard = createBillboard();
@@ -799,6 +867,9 @@ int main()
     glm::vec3 fireColor(1.0f, 0.5f, 0.18f);
     glm::vec3 shadeGlow(1.0f, 0.85f, 0.55f);
 
+    float bobPhase = 0.0f;
+    float bobAmp = 0.0f;
+
     float lastFrame = 0.0f;
     while (!glfwWindowShouldClose(window))
     {
@@ -806,6 +877,12 @@ int main()
         float dt = now - lastFrame;
         lastFrame = now;
         processInput(window, dt);
+
+        float targetFov = running ? RUN_FOV : WALK_FOV;
+        camera.fov += (targetFov - camera.fov) * glm::min(dt * 8.0f, 1.0f);
+        float targetBob = !moving ? 0.0f : (running ? 0.07f : 0.03f);
+        bobAmp += (targetBob - bobAmp) * glm::min(dt * 10.0f, 1.0f);
+        if (moving) bobPhase += dt * (running ? 14.0f : 9.0f);
 
         float targetAngle = doorOpen ? 95.0f : 0.0f;
         doorAngle += (targetAngle - doorAngle) * glm::min(dt * 6.0f, 1.0f);
@@ -839,6 +916,20 @@ int main()
             mtnE = glm::vec3(0.03f, 0.04f, 0.07f);
             bright = 0.6f;
         }
+        else if (weather == 3)
+        {
+            skyC = glm::vec3(0.01f, 0.015f, 0.05f);
+            groundE = glm::vec3(0.26f, 0.32f, 0.48f);
+            mtnE = glm::vec3(0.035f, 0.055f, 0.11f);
+            bright = 0.8f;
+        }
+        else if (weather == 4)
+        {
+            skyC = glm::vec3(0.95f, 0.55f, 0.32f);
+            groundE = glm::vec3(0.78f, 0.55f, 0.48f);
+            mtnE = glm::vec3(0.16f, 0.10f, 0.16f);
+            bright = 1.6f;
+        }
         else
         {
             skyC = glm::vec3(0.45f, 0.70f, 0.95f);
@@ -853,15 +944,55 @@ int main()
         for (size_t i = 0; i < town.size(); i++) town[i].emissive = townBase[i] * bright;
 
         glm::mat4 projection = glm::perspective(glm::radians(camera.fov), (float)fbW / fbH, 0.1f, 200.0f);
-        glm::mat4 view = camera.view();
+        glm::vec3 bob = glm::vec3(0.0f, 1.0f, 0.0f) * (std::sin(bobPhase) * bobAmp)
+            + camera.right * (std::cos(bobPhase * 0.5f) * bobAmp * 0.6f);
+        glm::vec3 eye = camera.position + bob;
+        glm::mat4 view = glm::lookAt(eye, eye + camera.front, glm::vec3(0.0f, 1.0f, 0.0f));
 
         glClearColor(skyC.r, skyC.g, skyC.b, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+        if (weather == 3 || weather == 4)
+        {
+            glm::mat4 viewNoMove = glm::lookAt(glm::vec3(0.0f), camera.front, glm::vec3(0.0f, 1.0f, 0.0f));
+            glDisable(GL_DEPTH_TEST);
+            glDepthMask(GL_FALSE);
+            skyShader.use();
+            skyShader.setMat4("invVP", glm::inverse(projection * viewNoMove));
+            if (weather == 3)
+            {
+                skyShader.setVec3("horizon", glm::vec3(0.04f, 0.06f, 0.14f));
+                skyShader.setVec3("zenith", glm::vec3(0.004f, 0.008f, 0.03f));
+                skyShader.setVec3("discDir", glm::vec3(-0.3f, 0.55f, -1.0f));
+                skyShader.setVec3("discColor", glm::vec3(0.92f, 0.94f, 1.0f));
+                skyShader.setFloat("discCos", 0.99955f);
+                skyShader.setVec3("glowColor", glm::vec3(0.10f, 0.13f, 0.2f));
+                skyShader.setFloat("glowPow", 40.0f);
+                skyShader.setVec3("hazeColor", glm::vec3(0.0f));
+                skyShader.setFloat("moonMode", 1.0f);
+            }
+            else
+            {
+                skyShader.setVec3("horizon", glm::vec3(0.98f, 0.52f, 0.28f));
+                skyShader.setVec3("zenith", glm::vec3(0.22f, 0.20f, 0.42f));
+                skyShader.setVec3("discDir", glm::vec3(-1.0f, 0.25f, 0.1f));
+                skyShader.setVec3("discColor", glm::vec3(1.0f, 0.88f, 0.6f));
+                skyShader.setFloat("discCos", 0.99925f);
+                skyShader.setVec3("glowColor", glm::vec3(1.0f, 0.55f, 0.2f));
+                skyShader.setFloat("glowPow", 8.0f);
+                skyShader.setVec3("hazeColor", glm::vec3(0.35f, 0.12f, 0.05f));
+                skyShader.setFloat("moonMode", 0.0f);
+            }
+            glBindVertexArray(emptyVAO);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            glDepthMask(GL_TRUE);
+            glEnable(GL_DEPTH_TEST);
+        }
+
         shader.use();
         shader.setMat4("projection", projection);
         shader.setMat4("view", view);
-        shader.setVec3("viewPos", camera.position);
+        shader.setVec3("viewPos", eye);
         shader.setVec3("lightPos[0]", ceilingPos);
         shader.setVec3("lightColor[0]", ceilingColor);
         shader.setFloat("lightIntensity[0]", ceilingOn ? 1.0f : 0.0f);
@@ -940,8 +1071,20 @@ int main()
         glEnable(GL_BLEND);
         glDepthMask(GL_FALSE);
 
+        if (weather == 3)
+        {
+            glBlendFunc(GL_ONE, GL_ONE);
+            starShader.use();
+            starShader.setMat4("projection", projection);
+            starShader.setMat4("view", view);
+            starShader.setVec3("camPos", eye);
+            starShader.setFloat("time", now);
+            glBindVertexArray(stars);
+            glDrawArrays(GL_POINTS, 0, STAR_COUNT);
+        }
+
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        if (weather != 2)
+        if (weather == 0 || weather == 1)
         {
             Shader& particleShader = (weather == 0) ? snowShader : rainShader;
             particleShader.use();
