@@ -19,6 +19,15 @@ const float WALL_TILE = 0.5f;
 const int SNOW_COUNT = 20000;
 const float SNOW_HEIGHT = 8.0f;
 const float FURNITURE_SCALE = 1.8f;
+const int RAIN_COUNT = 15000;
+const float RAIN_HEIGHT = 8.0f;
+const int STAR_COUNT = 700;
+
+enum class Weather { Snow, Rain, Clear };
+Weather weather = Weather::Snow;
+bool w1WasDown = false;
+bool w2WasDown = false;
+bool w3WasDown = false;
 
 Camera camera(glm::vec3(-1.0f, 1.6f, 0.8f));
 float lastX = 640.0f;
@@ -138,6 +147,10 @@ void processInput(GLFWwindow* window, float dt)
 {
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
         glfwSetWindowShouldClose(window, true);
+
+    if (keyPressedOnce(window, GLFW_KEY_1, w1WasDown)) weather = Weather::Snow;
+    if (keyPressedOnce(window, GLFW_KEY_2, w2WasDown)) weather = Weather::Rain;
+    if (keyPressedOnce(window, GLFW_KEY_3, w3WasDown)) weather = Weather::Clear;
 
     if (keyPressedOnce(window, GLFW_KEY_E, eWasDown))
     {
@@ -395,6 +408,91 @@ unsigned int createSnow(int count)
     return vao;
 }
 
+unsigned int createRain(int count)
+{
+    std::mt19937 rng(17);
+    std::uniform_real_distribution<float> distX(-20.0f, 20.0f);
+    std::uniform_real_distribution<float> distY(0.0f, RAIN_HEIGHT);
+    std::uniform_real_distribution<float> distZ(-25.0f, 12.0f);
+    std::uniform_real_distribution<float> distSpeed(9.0f, 13.0f);
+    std::uniform_real_distribution<float> distPhase(0.0f, 6.2832f);
+
+    std::vector<float> data;
+    data.reserve(count * 12);
+    for (int i = 0; i < count; i++)
+    {
+        float x = distX(rng), y = distY(rng), z = distZ(rng);
+        float speed = distSpeed(rng), phase = distPhase(rng);
+        for (int end = 0; end < 2; end++)
+        {
+            data.push_back(x);
+            data.push_back(y);
+            data.push_back(z);
+            data.push_back(speed);
+            data.push_back(phase);
+            data.push_back((float)end);
+        }
+    }
+
+    unsigned int vao, vbo;
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, data.size() * sizeof(float), data.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glBindVertexArray(0);
+    return vao;
+}
+
+unsigned int createStars(int count)
+{
+    std::mt19937 rng(99);
+    std::uniform_real_distribution<float> distX(-25.0f, 25.0f);
+    std::uniform_real_distribution<float> distY(0.5f, 18.0f);
+    std::uniform_real_distribution<float> dist01(0.0f, 1.0f);
+
+    std::vector<float> data;
+    data.reserve(count * 5);
+    for (int i = 0; i < count; i++)
+    {
+        float big = dist01(rng);
+        data.push_back(distX(rng));
+        data.push_back(distY(rng));
+        data.push_back(-14.8f);
+        data.push_back(big > 0.95f ? 4.0f : 1.5f + 1.5f * dist01(rng));
+        data.push_back(dist01(rng));
+    }
+
+    unsigned int vao, vbo;
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, data.size() * sizeof(float), data.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
+    glEnableVertexAttribArray(1);
+    glBindVertexArray(0);
+    return vao;
+}
+
+const char* weatherName(Weather w)
+{
+    if (w == Weather::Rain) return "Snow Cabin - Rain";
+    if (w == Weather::Clear) return "Snow Cabin - Starry Night";
+    return "Snow Cabin - Snow";
+}
+
+glm::vec3 mix3(const glm::vec3& w, glm::vec3 snowV, glm::vec3 rainV, glm::vec3 clearV)
+{
+    return snowV * w.x + rainV * w.y + clearV * w.z;
+}
+
 glm::mat4 makeModel(glm::vec3 t, float angle, glm::vec3 axis, glm::vec3 s)
 {
     glm::mat4 m(1.0f);
@@ -469,7 +567,7 @@ int main()
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-    GLFWwindow* window = glfwCreateWindow(1280, 720, "Snow Cabin - Advanced Edition", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1280, 720, weatherName(weather), nullptr, nullptr);
     if (!window)
     {
         std::cout << "Failed to create window" << std::endl;
@@ -498,6 +596,11 @@ int main()
     unsigned int cube = createCube();
     unsigned int billboard = createBillboard();
     unsigned int snow = createSnow(SNOW_COUNT);
+    Shader rainShader("shaders/rain.vert", "shaders/rain.frag");
+    Shader moonShader("shaders/flame.vert", "shaders/moon.frag");
+    Shader starShader("shaders/star.vert", "shaders/star.frag");
+    unsigned int rain = createRain(RAIN_COUNT);
+    unsigned int stars = createStars(STAR_COUNT);
 
     unsigned int floorTex = loadTexture("assets/textures/floor.jpg");
     unsigned int wallTex = loadTexture("assets/textures/wall.jpg");
@@ -700,6 +803,15 @@ int main()
     glm::vec3 fireColor(1.0f, 0.5f, 0.18f);
     glm::vec3 shadeGlow(1.0f, 0.85f, 0.55f);
 
+    glm::vec3 weatherMix(1.0f, 0.0f, 0.0f);
+    Weather shownWeather = weather;
+    std::mt19937 weatherRng(7);
+    std::uniform_real_distribution<float> lightningGap(4.0f, 11.0f);
+    float lightningTimer = 3.0f;
+    float lightning = 0.0f;
+    const glm::vec3 moonCenter(3.5f, 3.6f, -14.5f);
+    const float moonSize = 2.4f;
+
     float lastFrame = 0.0f;
     while (!glfwWindowShouldClose(window))
     {
@@ -710,6 +822,38 @@ int main()
 
         float targetAngle = doorOpen ? 90.0f : 0.0f;
         doorAngle += (targetAngle - doorAngle) * (dt * 6.0f);
+
+        if (weather != shownWeather)
+        {
+            shownWeather = weather;
+            glfwSetWindowTitle(window, weatherName(weather));
+        }
+        glm::vec3 weatherTarget(weather == Weather::Snow ? 1.0f : 0.0f,
+            weather == Weather::Rain ? 1.0f : 0.0f,
+            weather == Weather::Clear ? 1.0f : 0.0f);
+        weatherMix += (weatherTarget - weatherMix) * glm::min(dt * 1.5f, 1.0f);
+
+        lightning = glm::max(lightning - dt * 2.5f, 0.0f);
+        if (weather == Weather::Rain)
+        {
+            lightningTimer -= dt;
+            if (lightningTimer <= 0.0f)
+            {
+                lightning = 1.0f;
+                lightningTimer = lightningGap(weatherRng);
+            }
+        }
+        float flash = lightning * lightning * (0.7f + 0.3f * std::sin(now * 45.0f)) * weatherMix.y;
+
+        outside[0].emissive = mix3(weatherMix, glm::vec3(0.38f, 0.45f, 0.60f), glm::vec3(0.06f, 0.07f, 0.09f), glm::vec3(0.30f, 0.38f, 0.55f))
+            + glm::vec3(0.3f, 0.32f, 0.4f) * flash;
+        outside[1].emissive = mix3(weatherMix, glm::vec3(0.02f, 0.04f, 0.12f), glm::vec3(0.03f, 0.035f, 0.045f), glm::vec3(0.008f, 0.015f, 0.05f))
+            + glm::vec3(0.6f, 0.65f, 0.8f) * flash;
+        outside[2].emissive = mix3(weatherMix, glm::vec3(0.05f, 0.08f, 0.15f), glm::vec3(0.03f, 0.035f, 0.045f), glm::vec3(0.06f, 0.09f, 0.17f));
+        outside[3].emissive = mix3(weatherMix, glm::vec3(0.06f, 0.09f, 0.18f), glm::vec3(0.03f, 0.035f, 0.045f), glm::vec3(0.07f, 0.10f, 0.19f));
+        glassList[0].emissive = mix3(weatherMix, glm::vec3(0.02f, 0.03f, 0.06f), glm::vec3(0.02f, 0.025f, 0.03f), glm::vec3(0.015f, 0.025f, 0.06f))
+            + glm::vec3(0.15f) * flash;
+        glm::vec3 clearCol = mix3(weatherMix, glm::vec3(0.02f, 0.03f, 0.08f), glm::vec3(0.03f, 0.035f, 0.04f), glm::vec3(0.008f, 0.012f, 0.035f));
 
         int fbW, fbH;
         glfwGetFramebufferSize(window, &fbW, &fbH);
@@ -727,7 +871,7 @@ int main()
         glm::mat4 projection = glm::perspective(glm::radians(camera.fov), (float)fbW / fbH, 0.1f, 100.0f);
         glm::mat4 view = camera.view();
 
-        glClearColor(0.02f, 0.03f, 0.08f, 1.0f);
+        glClearColor(clearCol.r, clearCol.g, clearCol.b, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         shader.use();
@@ -761,7 +905,7 @@ int main()
             shader.setFloat(intName.c_str(), 0.35f);
         }
 
-        shader.setFloat("ambient", ceilingOn ? 0.15f : 0.04f);
+        shader.setFloat("ambient", (ceilingOn ? 0.15f : 0.04f) + 0.03f * weatherMix.z + 0.35f * flash);
         shader.setFloat("exposure", 1.1f);
         shader.setFloat("alpha", 1.0f);
         shader.setInt("tex", 0);
@@ -803,16 +947,56 @@ int main()
         glEnable(GL_BLEND);
         glDepthMask(GL_FALSE);
 
+        if (weatherMix.z > 0.01f)
+        {
+            glBlendFunc(GL_ONE, GL_ONE);
+            starShader.use();
+            starShader.setMat4("projection", projection);
+            starShader.setMat4("view", view);
+            starShader.setFloat("time", now);
+            starShader.setFloat("intensity", weatherMix.z);
+            glBindVertexArray(stars);
+            glDrawArrays(GL_POINTS, 0, STAR_COUNT);
+
+            moonShader.use();
+            moonShader.setMat4("projection", projection);
+            moonShader.setMat4("view", view);
+            moonShader.setVec3("center", moonCenter - glm::vec3(0.0f, moonSize / 2, 0.0f));
+            moonShader.setVec2("size", glm::vec2(moonSize));
+            moonShader.setFloat("intensity", weatherMix.z);
+            glBindVertexArray(billboard);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+        }
+
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        snowShader.use();
-        snowShader.setMat4("projection", projection);
-        snowShader.setMat4("view", view);
-        snowShader.setFloat("time", now);
-        snowShader.setFloat("baseY", 0.0f);
-        snowShader.setFloat("height", SNOW_HEIGHT);
-        snowShader.setFloat("pointScale", projection[1][1] * fbH * 0.5f);
-        glBindVertexArray(snow);
-        glDrawArrays(GL_POINTS, 0, SNOW_COUNT);
+        if (weatherMix.x > 0.01f)
+        {
+            snowShader.use();
+            snowShader.setMat4("projection", projection);
+            snowShader.setMat4("view", view);
+            snowShader.setFloat("time", now);
+            snowShader.setFloat("baseY", 0.0f);
+            snowShader.setFloat("height", SNOW_HEIGHT);
+            snowShader.setFloat("pointScale", projection[1][1] * fbH * 0.5f);
+            snowShader.setFloat("density", weatherMix.x);
+            glBindVertexArray(snow);
+            glDrawArrays(GL_POINTS, 0, SNOW_COUNT);
+        }
+
+        if (weatherMix.y > 0.01f)
+        {
+            rainShader.use();
+            rainShader.setMat4("projection", projection);
+            rainShader.setMat4("view", view);
+            rainShader.setFloat("time", now);
+            rainShader.setFloat("height", RAIN_HEIGHT);
+            rainShader.setFloat("density", weatherMix.y);
+            rainShader.setFloat("streak", 0.035f);
+            rainShader.setVec2("wind", glm::vec2(1.2f, 0.4f));
+            rainShader.setFloat("brightness", 1.0f + 2.0f * flash);
+            glBindVertexArray(rain);
+            glDrawArrays(GL_LINES, 0, RAIN_COUNT * 2);
+        }
 
         glBlendFunc(GL_ONE, GL_ONE);
         flameShader.use();
@@ -843,4 +1027,4 @@ int main()
 
     glfwTerminate();
     return 0;
-}
+}

@@ -10,6 +10,7 @@ uniform float time;
 uniform float baseY;
 uniform float height;
 uniform float pointScale;
+uniform float density;
 
 void main()
 {
@@ -25,5 +26,6 @@ void main()
     float fadeBase = baseY;
     bool overHouse = abs(x) < 3.65 && abs(z) < 2.9;
     if (overHouse) fadeBase = 3.0;
-    vAlpha = clamp((y - fadeBase) / 0.5, 0.0, 1.0);
-}
+    float visible = step(fract(phase * 13.7), density);
+    vAlpha = clamp((y - fadeBase) / 0.5, 0.0, 1.0) * visible;
+}
