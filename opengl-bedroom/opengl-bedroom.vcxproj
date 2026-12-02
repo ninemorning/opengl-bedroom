@@ -157,8 +157,14 @@
     <None Include="shaders\basic.vert" />
     <None Include="shaders\flame.frag" />
     <None Include="shaders\flame.vert" />
+    <None Include="shaders\rain.frag" />
+    <None Include="shaders\rain.vert" />
+    <None Include="shaders\sky.frag" />
+    <None Include="shaders\sky.vert" />
     <None Include="shaders\snow.frag" />
     <None Include="shaders\snow.vert" />
+    <None Include="shaders\star.frag" />
+    <None Include="shaders\star.vert" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

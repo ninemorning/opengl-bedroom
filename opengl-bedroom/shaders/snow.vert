@@ -1,29 +1,38 @@
 #version 330 core
-layout (location = 0) in vec3 aStart;
-layout (location = 1) in vec2 aParams;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aData;
 
-out float vAlpha;
-
-uniform mat4 view;
 uniform mat4 projection;
+uniform mat4 view;
 uniform float time;
 uniform float baseY;
 uniform float height;
 uniform float pointScale;
+uniform vec3 camPos;
+
+out float vAlpha;
 
 void main()
 {
-    float speed = aParams.x;
-    float phase = aParams.y;
-    float y = baseY + mod(aStart.y - speed * time, height);
-    float x = aStart.x + sin(time * 0.8 + phase) * 0.3;
-    float z = aStart.z + cos(time * 0.6 + phase * 1.3) * 0.2;
-    vec4 viewPos = view * vec4(x, y, z, 1.0);
-    gl_Position = projection * viewPos;
-    float size = 0.035 + 0.03 * fract(phase * 7.13);
-    gl_PointSize = pointScale * size / max(-viewPos.z, 0.1);
-    float fadeBase = baseY;
-    bool overHouse = abs(x) < 3.65 && abs(z) < 2.9;
-    if (overHouse) fadeBase = 3.0;
-    vAlpha = clamp((y - fadeBase) / 0.5, 0.0, 1.0);
+    float speed = aData.x * 1.2;
+    float y = baseY + mod(aPos.y - time * speed, height);
+    float x = aPos.x + sin(time * 0.6 + aData.y) * 0.4;
+    float z = aPos.z + cos(time * 0.5 + aData.y) * 0.4;
+    x = camPos.x + mod(x - camPos.x + 20.0, 40.0) - 20.0;
+    z = camPos.z + mod(z - camPos.z + 20.0, 40.0) - 20.0;
+
+if (x > -3.9 && x < 3.9 && z > -3.1 && z < 3.1 && y < 3.4)
+    {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        gl_PointSize = 0.0;
+        vAlpha = 0.0;
+        return;
+    }
+
+    float dist = length(vec2(x - camPos.x, z - camPos.z));
+    vAlpha = 1.0 - smoothstep(14.0, 20.0, dist);
+
+    vec4 clip = projection * view * vec4(x, y, z, 1.0);
+    gl_Position = clip;
+    gl_PointSize = clamp(pointScale * 0.05 / clip.w, 1.5, 20.0);
 }
