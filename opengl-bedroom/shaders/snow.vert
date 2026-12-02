@@ -22,5 +22,8 @@ void main()
     gl_Position = projection * viewPos;
     float size = 0.035 + 0.03 * fract(phase * 7.13);
     gl_PointSize = pointScale * size / max(-viewPos.z, 0.1);
-    vAlpha = clamp((y - baseY) / 0.5, 0.0, 1.0);
+    float fadeBase = baseY;
+    bool overHouse = abs(x) < 3.65 && abs(z) < 2.9;
+    if (overHouse) fadeBase = 3.0;
+    vAlpha = clamp((y - fadeBase) / 0.5, 0.0, 1.0);
 }
