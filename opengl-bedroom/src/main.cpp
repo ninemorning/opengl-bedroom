@@ -16,7 +16,7 @@ const float ROOM_W = 7.0f;
 const float ROOM_H = 3.0f;
 const float ROOM_D = 5.5f;
 const float WALL_TILE = 0.5f;
-const int SNOW_COUNT = 5000;
+const int SNOW_COUNT = 20000;
 const float SNOW_HEIGHT = 8.0f;
 const float FURNITURE_SCALE = 1.8f;
 
@@ -360,21 +360,25 @@ unsigned int createBillboard()
 unsigned int createSnow(int count)
 {
     std::mt19937 rng(42);
-    std::uniform_real_distribution<float> distX(-15.0f, 15.0f);
+    std::uniform_real_distribution<float> distX(-20.0f, 20.0f);
     std::uniform_real_distribution<float> distY(0.0f, SNOW_HEIGHT);
-    std::uniform_real_distribution<float> distZ(-25.0f, -3.0f);
+    std::uniform_real_distribution<float> distZ(-25.0f, 12.0f);
     std::uniform_real_distribution<float> distSpeed(0.4f, 1.0f);
     std::uniform_real_distribution<float> distPhase(0.0f, 6.2832f);
 
     std::vector<float> data;
     data.reserve(count * 5);
-    for (int i = 0; i < count; i++)
+    int made = 0;
+    while (made < count)
     {
-        data.push_back(distX(rng));
+        float x = distX(rng);
+        float z = distZ(rng);
+        data.push_back(x);
         data.push_back(distY(rng));
-        data.push_back(distZ(rng));
+        data.push_back(z);
         data.push_back(distSpeed(rng));
         data.push_back(distPhase(rng));
+        made++;
     }
 
     unsigned int vao, vbo;
@@ -524,8 +528,14 @@ int main()
     unsigned int paintingTex = makeColorTexture(180, 150, 110);
 
     Model tree;
+    Model snowman;
     tree.load("assets/models/christmas_tree/obj.obj");
     tree.setEmissive("Mi_161", glm::vec3(1.2f, 0.9f, 0.4f));
+    snowman.load("assets/models/snowman/model.obj");
+    snowman.setEmissive("mat21", glm::vec3(0.18f, 0.20f, 0.26f));
+    const float snowmanScale = 1.4f;
+    const glm::vec3 snowmanBase(0.8f, 0.0f, 4.5f);
+    const float snowmanYaw = 48.8f;
 
     Model bed, nightstand, sofa, rug, coffeeTable, ceilingLamp, desk, chair, deskLamp, books, bookcase, plant;
     bed.load("assets/models/furniture/bedDouble.obj");
@@ -610,16 +620,7 @@ int main()
         box(glm::vec3(-4.5f, 1.2f, 3.5f), glm::vec3(1.0f, 2.4f, 1.0f), pineGreenTex),
         box(glm::vec3(5.0f, 1.5f, 2.0f), glm::vec3(1.2f, 3.0f, 1.2f), pineGreenTex),
         box(glm::vec3(-5.5f, 1.8f, -4.0f), glm::vec3(1.4f, 3.5f, 1.4f), pineGreenTex),
-        box(glm::vec3(6.0f, 1.3f, -5.0f), glm::vec3(1.1f, 2.6f, 1.1f), pineGreenTex),
-
-        box(glm::vec3(0.8f, 0.35f, 4.5f), glm::vec3(0.6f, 0.6f, 0.6f), snowmanWhite),
-        box(glm::vec3(0.8f, 0.85f, 4.5f), glm::vec3(0.45f, 0.45f, 0.45f), snowmanWhite),
-        box(glm::vec3(0.8f, 1.25f, 4.5f), glm::vec3(0.32f, 0.32f, 0.32f), snowmanWhite),
-        box(glm::vec3(0.72f, 1.30f, 4.67f), glm::vec3(0.05f, 0.05f, 0.05f), coalBlack),
-        box(glm::vec3(0.88f, 1.30f, 4.67f), glm::vec3(0.05f, 0.05f, 0.05f), coalBlack),
-        box(glm::vec3(0.8f, 1.25f, 4.72f), glm::vec3(0.06f, 0.06f, 0.15f), carrotOrange),
-        box(glm::vec3(0.8f, 1.08f, 4.5f), glm::vec3(0.48f, 0.1f, 0.48f), scarfRed),
-        box(glm::vec3(0.8f, 1.50f, 4.5f), glm::vec3(0.28f, 0.25f, 0.28f), coalBlack)
+        box(glm::vec3(6.0f, 1.3f, -5.0f), glm::vec3(1.1f, 2.6f, 1.1f), pineGreenTex)
     };
     outside[2].emissive = glm::vec3(0.05f, 0.08f, 0.15f);
     outside[3].emissive = glm::vec3(0.06f, 0.09f, 0.18f);
@@ -794,6 +795,7 @@ int main()
         for (const Prop& p : props)
             p.model->draw(shader, placeModel(*p.model, p.pos, p.yaw, p.scale));
 
+        snowman.draw(shader, placeModel(snowman, snowmanBase, snowmanYaw, snowmanScale));
         tree.draw(shader, makeModel(glm::vec3(2.5f, 0.0f, 1.9f), 0.0f, glm::vec3(0, 1, 0), glm::vec3(0.22f)));
         drawSurfaces(shader, cube, 36, giftBoxes);
         drawSurfaces(shader, cube, 36, glows);
