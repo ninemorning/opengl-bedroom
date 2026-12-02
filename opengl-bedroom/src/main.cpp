@@ -8,6 +8,7 @@
 #include <random>
 #include <cmath>
 #include <iostream>
+#include <string>
 #include "Shader.h"
 #include "Camera.h"
 #include "Model.h"
@@ -16,9 +17,17 @@ const float ROOM_W = 7.0f;
 const float ROOM_H = 3.0f;
 const float ROOM_D = 5.5f;
 const float WALL_TILE = 0.5f;
-const int SNOW_COUNT = 5000;
-const float SNOW_HEIGHT = 8.0f;
+const int SNOW_COUNT = 30000;
+const float SNOW_HEIGHT = 10.0f;
 const float FURNITURE_SCALE = 1.8f;
+
+const float DOOR_X0 = -2.15f;
+const float DOOR_X1 = -1.15f;
+const float DOOR_H = 2.1f;
+const float DOOR_Z = 2.72f;
+const float PLAYER_R = 0.15f;
+const float SNOWMAN_X = 1.2f;
+const float SNOWMAN_Z = 3.6f;
 
 Camera camera(glm::vec3(-1.0f, 1.6f, 0.8f));
 float lastX = 640.0f;
@@ -37,6 +46,11 @@ bool onSofa = false;
 bool doorOpen = false;
 float doorAngle = 0.0f;
 bool snowmanHugged = false;
+
+int weather = 0;
+bool w1WasDown = false;
+bool w2WasDown = false;
+bool w3WasDown = false;
 
 struct Surface
 {
@@ -62,6 +76,12 @@ struct Prop
     float scale = FURNITURE_SCALE;
 };
 
+struct Mat
+{
+    unsigned int tex;
+    glm::vec3 color;
+};
+
 struct AABB
 {
     glm::vec3 min;
@@ -78,13 +98,24 @@ struct AABB
 std::vector<AABB> colliders = {
     { glm::vec3(-ROOM_W / 2, 0, -ROOM_D / 2), glm::vec3(-ROOM_W / 2 + 0.2f, ROOM_H, ROOM_D / 2) },
     { glm::vec3(ROOM_W / 2 - 0.2f, 0, -ROOM_D / 2), glm::vec3(ROOM_W / 2, ROOM_H, ROOM_D / 2) },
-    { glm::vec3(-ROOM_W / 2, 0, ROOM_D / 2 - 0.2f), glm::vec3(ROOM_W / 2, ROOM_H, ROOM_D / 2) },
     { glm::vec3(-ROOM_W / 2, 0, -ROOM_D / 2), glm::vec3(ROOM_W / 2, ROOM_H, -ROOM_D / 2 + 0.2f) },
+    { glm::vec3(-ROOM_W / 2, 0, ROOM_D / 2 - 0.2f), glm::vec3(DOOR_X0, ROOM_H, ROOM_D / 2) },
+    { glm::vec3(DOOR_X1, 0, ROOM_D / 2 - 0.2f), glm::vec3(ROOM_W / 2, ROOM_H, ROOM_D / 2) },
     { glm::vec3(-3.2f, 0, -2.3f), glm::vec3(-2.0f, 2.0f, -1.1f) },
     { glm::vec3(-0.2f, 0, -2.5f), glm::vec3(1.2f, 1.5f, -1.5f) },
     { glm::vec3(0.0f, 0, 1.0f), glm::vec3(1.2f, 1.5f, 2.0f) },
     { glm::vec3(2.3f, 0, -1.8f), glm::vec3(3.5f, 3.0f, -0.2f) }
 };
+
+AABB doorGap = { glm::vec3(DOOR_X0, 0, ROOM_D / 2 - 0.2f), glm::vec3(DOOR_X1, ROOM_H, ROOM_D / 2) };
+
+bool blockedAt(const glm::vec3& p)
+{
+    for (const auto& b : colliders)
+        if (b.check(p, PLAYER_R)) return true;
+    if (!doorOpen && doorGap.check(p, PLAYER_R)) return true;
+    return false;
+}
 
 void framebufferSizeCallback(GLFWwindow* window, int width, int height)
 {
@@ -119,12 +150,17 @@ void processInput(GLFWwindow* window, float dt)
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
         glfwSetWindowShouldClose(window, true);
 
+    if (keyPressedOnce(window, GLFW_KEY_1, w1WasDown)) weather = 0;
+    if (keyPressedOnce(window, GLFW_KEY_2, w2WasDown)) weather = 1;
+    if (keyPressedOnce(window, GLFW_KEY_3, w3WasDown)) weather = 2;
+
     if (keyPressedOnce(window, GLFW_KEY_E, eWasDown))
     {
-        glm::vec3 doorPos(-1.2f, 1.0f, 2.72f);
+        glm::vec3 doorPos(-1.65f, 1.05f, DOOR_Z);
         if (glm::distance(camera.position, doorPos) < 3.0f)
         {
-            doorOpen = !doorOpen;
+            if (!(doorOpen && doorGap.check(camera.position, 0.45f)))
+                doorOpen = !doorOpen;
         }
     }
 
@@ -132,7 +168,7 @@ void processInput(GLFWwindow* window, float dt)
     {
         glm::vec3 bedPos(-2.6f, 1.2f, -1.71f);
         glm::vec3 sofaPos(0.5f, 1.0f, -2.0f);
-        glm::vec3 snowmanPos(0.8f, 1.0f, 4.5f);
+        glm::vec3 snowmanPos(SNOWMAN_X, 1.0f, SNOWMAN_Z);
         glm::vec3 deskLampPos(1.1f, 1.5f, 1.35f);
 
         float distBed = glm::distance(camera.position, bedPos);
@@ -176,23 +212,18 @@ void processInput(GLFWwindow* window, float dt)
     if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) camera.move(Move::Left, dt);
     if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) camera.move(Move::Right, dt);
 
-    bool nearDoor = (camera.position.z > 2.2f && camera.position.x > -2.2f && camera.position.x < 0.2f);
-    if (!doorOpen && !nearDoor)
+    glm::vec3 newPos = camera.position;
+    if (blockedAt(newPos))
     {
-        for (const auto& box : colliders)
-        {
-            if (box.check(camera.position))
-            {
-                camera.position = oldPos;
-                break;
-            }
-        }
+        glm::vec3 tryX(newPos.x, newPos.y, oldPos.z);
+        glm::vec3 tryZ(oldPos.x, newPos.y, newPos.z);
+        if (!blockedAt(tryX)) camera.position = tryX;
+        else if (!blockedAt(tryZ)) camera.position = tryZ;
+        else camera.position = oldPos;
     }
-    else if (doorOpen)
-    {
-        camera.position.x = glm::clamp(camera.position.x, -12.0f, 12.0f);
-        camera.position.z = glm::clamp(camera.position.z, -10.0f, 6.0f);
-    }
+
+    camera.position.x = glm::clamp(camera.position.x, -30.0f, 30.0f);
+    camera.position.z = glm::clamp(camera.position.z, -8.0f, 38.0f);
 
     if (keyPressedOnce(window, GLFW_KEY_L, lWasDown)) lampOn = !lampOn;
     if (keyPressedOnce(window, GLFW_KEY_K, kWasDown)) ceilingOn = !ceilingOn;
@@ -342,9 +373,9 @@ unsigned int createBillboard()
 unsigned int createSnow(int count)
 {
     std::mt19937 rng(42);
-    std::uniform_real_distribution<float> distX(-15.0f, 15.0f);
+    std::uniform_real_distribution<float> distX(-20.0f, 20.0f);
     std::uniform_real_distribution<float> distY(0.0f, SNOW_HEIGHT);
-    std::uniform_real_distribution<float> distZ(-25.0f, -3.0f);
+    std::uniform_real_distribution<float> distZ(-20.0f, 20.0f);
     std::uniform_real_distribution<float> distSpeed(0.4f, 1.0f);
     std::uniform_real_distribution<float> distPhase(0.0f, 6.2832f);
 
@@ -416,6 +447,16 @@ Surface backWallPiece(float x0, float x1, float y0, float y1, unsigned int tex)
     return s;
 }
 
+Surface frontWallPiece(float x0, float x1, float y0, float y1, unsigned int tex)
+{
+    glm::vec3 center((x0 + x1) / 2, (y0 + y1) / 2, ROOM_D / 2);
+    glm::vec3 size(x1 - x0, 1.0f, y1 - y0);
+    Surface s{ makeModel(center, -90.0f, glm::vec3(1, 0, 0), size), tex };
+    s.uvScale = glm::vec2(size.x, size.z) * WALL_TILE;
+    s.uvOffset = glm::vec2(x0 + ROOM_W / 2, y0) * WALL_TILE;
+    return s;
+}
+
 void drawSurfaces(const Shader& shader, unsigned int vao, int vertexCount, const std::vector<Surface>& surfaces)
 {
     glBindVertexArray(vao);
@@ -462,6 +503,7 @@ int main()
     Shader shader("shaders/basic.vert", "shaders/basic.frag");
     Shader flameShader("shaders/flame.vert", "shaders/flame.frag");
     Shader snowShader("shaders/snow.vert", "shaders/snow.frag");
+    Shader rainShader("shaders/rain.vert", "shaders/rain.frag");
     unsigned int quad = createQuad();
     unsigned int cube = createCube();
     unsigned int billboard = createBillboard();
@@ -485,15 +527,27 @@ int main()
     unsigned int curtainVelvet = makeColorTexture(45, 75, 115);
     unsigned int curtainTrim = makeColorTexture(220, 185, 75);
 
-    unsigned int snowmanWhite = makeColorTexture(245, 245, 250);
-    unsigned int coalBlack = makeColorTexture(20, 20, 20);
-    unsigned int carrotOrange = makeColorTexture(230, 110, 20);
-    unsigned int scarfRed = makeColorTexture(210, 40, 40);
     unsigned int mountainTex = makeColorTexture(55, 75, 100);
-    unsigned int pineGreenTex = makeColorTexture(20, 50, 32);
     unsigned int woodDoorTex = makeColorTexture(110, 65, 35);
     unsigned int brassKnobTex = makeColorTexture(200, 175, 80);
     unsigned int paintingTex = makeColorTexture(180, 150, 110);
+
+    auto mkMat = [](int r, int g, int b)
+        {
+            return Mat{ makeColorTexture((unsigned char)r, (unsigned char)g, (unsigned char)b), glm::vec3(r / 255.0f, g / 255.0f, b / 255.0f) };
+        };
+
+    Mat wallMats[4] = { mkMat(176, 122, 84), mkMat(150, 98, 70), mkMat(200, 170, 120), mkMat(120, 130, 150) };
+    Mat matRoof = mkMat(70, 55, 60);
+    Mat matSnow = mkMat(245, 245, 250);
+    Mat matBrick = mkMat(140, 70, 55);
+    Mat matDoor = mkMat(110, 65, 35);
+    Mat matTrunk = mkMat(80, 55, 35);
+    Mat matPine = mkMat(20, 60, 38);
+    Mat matPole = mkMat(40, 40, 48);
+    Mat matCoal = mkMat(20, 20, 20);
+    Mat matCarrot = mkMat(230, 110, 20);
+    Mat matScarf = mkMat(210, 40, 40);
 
     Model tree;
     tree.load("assets/models/christmas_tree/obj.obj");
@@ -539,43 +593,121 @@ int main()
 
     Surface floorS{ makeModel(glm::vec3(0.0f, 0.0f, 0.0f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(W, 1, D)), floorTex, glm::vec2(W, D) * 0.5f };
     Surface ceilS{ makeModel(glm::vec3(0.0f, H, 0.0f), 180.0f, glm::vec3(1, 0, 0), glm::vec3(W, 1, D)), wallTex, glm::vec2(W, D) * WALL_TILE };
-    Surface frontS{ makeModel(glm::vec3(0.0f, H / 2, D / 2), -90.0f, glm::vec3(1, 0, 0), glm::vec3(W, 1, H)), wallTex, glm::vec2(W, H) * WALL_TILE };
     Surface leftS{ makeModel(glm::vec3(-W / 2, H / 2, 0.0f), -90.0f, glm::vec3(0, 0, 1), glm::vec3(H, 1, D)), wallTex, glm::vec2(H, D) * WALL_TILE };
     Surface rightS{ makeModel(glm::vec3(W / 2, H / 2, 0.0f), 90.0f, glm::vec3(0, 0, 1), glm::vec3(H, 1, D)), wallTex, glm::vec2(H, D) * WALL_TILE };
 
     std::vector<Surface> room = {
-        floorS, ceilS, frontS, leftS, rightS,
+        floorS, ceilS, leftS, rightS,
+        frontWallPiece(-W / 2, DOOR_X0, 0.0f, H, wallTex),
+        frontWallPiece(DOOR_X1, W / 2, 0.0f, H, wallTex),
+        frontWallPiece(DOOR_X0, DOOR_X1, DOOR_H, H, wallTex),
         backWallPiece(-W / 2, winX0, 0.0f, H, wallTex),
         backWallPiece(winX1, W / 2, 0.0f, H, wallTex),
         backWallPiece(winX0, winX1, 0.0f, winY0, wallTex),
         backWallPiece(winX0, winX1, winY1, H, wallTex)
     };
 
-    Surface ground{ makeModel(glm::vec3(0.0f, -0.02f, 0.0f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(40.0f, 1.0f, 40.0f)), blackTex };
-    ground.emissive = glm::vec3(0.38f, 0.45f, 0.60f);
-    Surface sky{ makeModel(glm::vec3(0.0f, 8.0f, -15.0f), 90.0f, glm::vec3(1, 0, 0), glm::vec3(50.0f, 1.0f, 20.0f)), blackTex };
-    sky.emissive = glm::vec3(0.02f, 0.04f, 0.12f);
+    std::vector<Surface> outsideQuads;
+    outsideQuads.push_back(Surface{ makeModel(glm::vec3(0.0f, -0.02f, 0.0f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(160.0f, 1.0f, 160.0f)), blackTex });
+    outsideQuads.push_back(Surface{ makeModel(glm::vec3(0.0f, 0.004f, 7.0f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(80.0f, 1.0f, 5.0f)), blackTex });
+    outsideQuads.push_back(Surface{ makeModel(glm::vec3(-1.65f, 0.004f, 3.625f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(1.0f, 1.0f, 1.75f)), blackTex });
 
-    std::vector<Surface> outside = {
-        ground, sky,
+    std::vector<Surface> mountains = {
         box(glm::vec3(-10.0f, 3.5f, -18.0f), glm::vec3(16.0f, 7.0f, 2.0f), mountainTex),
         box(glm::vec3(10.0f, 4.0f, -20.0f), glm::vec3(18.0f, 8.0f, 2.0f), mountainTex),
-        box(glm::vec3(-4.5f, 1.2f, 3.5f), glm::vec3(1.0f, 2.4f, 1.0f), pineGreenTex),
-        box(glm::vec3(5.0f, 1.5f, 2.0f), glm::vec3(1.2f, 3.0f, 1.2f), pineGreenTex),
-        box(glm::vec3(-5.5f, 1.8f, -4.0f), glm::vec3(1.4f, 3.5f, 1.4f), pineGreenTex),
-        box(glm::vec3(6.0f, 1.3f, -5.0f), glm::vec3(1.1f, 2.6f, 1.1f), pineGreenTex),
-
-        box(glm::vec3(0.8f, 0.35f, 4.5f), glm::vec3(0.6f, 0.6f, 0.6f), snowmanWhite),
-        box(glm::vec3(0.8f, 0.85f, 4.5f), glm::vec3(0.45f, 0.45f, 0.45f), snowmanWhite),
-        box(glm::vec3(0.8f, 1.25f, 4.5f), glm::vec3(0.32f, 0.32f, 0.32f), snowmanWhite),
-        box(glm::vec3(0.72f, 1.30f, 4.67f), glm::vec3(0.05f, 0.05f, 0.05f), coalBlack),
-        box(glm::vec3(0.88f, 1.30f, 4.67f), glm::vec3(0.05f, 0.05f, 0.05f), coalBlack),
-        box(glm::vec3(0.8f, 1.25f, 4.72f), glm::vec3(0.06f, 0.06f, 0.15f), carrotOrange),
-        box(glm::vec3(0.8f, 1.08f, 4.5f), glm::vec3(0.48f, 0.1f, 0.48f), scarfRed),
-        box(glm::vec3(0.8f, 1.50f, 4.5f), glm::vec3(0.28f, 0.25f, 0.28f), coalBlack)
+        box(glm::vec3(-30.0f, 5.0f, -24.0f), glm::vec3(20.0f, 10.0f, 3.0f), mountainTex),
+        box(glm::vec3(30.0f, 4.5f, -24.0f), glm::vec3(22.0f, 9.0f, 3.0f), mountainTex),
+        box(glm::vec3(-18.0f, 6.0f, 52.0f), glm::vec3(36.0f, 12.0f, 3.0f), mountainTex),
+        box(glm::vec3(20.0f, 5.0f, 54.0f), glm::vec3(34.0f, 10.0f, 3.0f), mountainTex),
+        box(glm::vec3(-46.0f, 5.0f, 12.0f), glm::vec3(3.0f, 10.0f, 70.0f), mountainTex),
+        box(glm::vec3(46.0f, 5.0f, 12.0f), glm::vec3(3.0f, 10.0f, 70.0f), mountainTex)
     };
-    outside[2].emissive = glm::vec3(0.05f, 0.08f, 0.15f);
-    outside[3].emissive = glm::vec3(0.06f, 0.09f, 0.18f);
+
+    std::vector<Surface> town;
+    std::vector<glm::vec3> townBase;
+    std::vector<Surface> townLit;
+
+    auto addTown = [&](glm::vec3 c, glm::vec3 s, const Mat& m)
+        {
+            Surface sf = box(c, s, m.tex);
+            sf.emissive = m.color * 0.22f;
+            town.push_back(sf);
+            townBase.push_back(sf.emissive);
+        };
+
+    auto addLit = [&](glm::vec3 c, glm::vec3 s, glm::vec3 color)
+        {
+            Surface sf = box(c, s, blackTex);
+            sf.emissive = color;
+            townLit.push_back(sf);
+        };
+
+    auto addHouse = [&](float cx, float cz, float w, float d, float h, float facing, const Mat& wall, bool lit)
+        {
+            addTown(glm::vec3(cx, h / 2, cz), glm::vec3(w, h, d), wall);
+            addTown(glm::vec3(cx, h + 0.12f, cz), glm::vec3(w + 0.5f, 0.24f, d + 0.5f), matRoof);
+            addTown(glm::vec3(cx, h + 0.33f, cz), glm::vec3(w + 0.4f, 0.18f, d + 0.4f), matSnow);
+            addTown(glm::vec3(cx, h + 0.62f, cz), glm::vec3(w * 0.6f, 0.4f, d + 0.2f), matRoof);
+            addTown(glm::vec3(cx, h + 0.86f, cz), glm::vec3(w * 0.6f + 0.1f, 0.12f, d + 0.3f), matSnow);
+            addTown(glm::vec3(cx + w * 0.3f, h + 0.8f, cz - facing * d * 0.2f), glm::vec3(0.45f, 1.2f, 0.45f), matBrick);
+            addTown(glm::vec3(cx + w * 0.3f, h + 1.44f, cz - facing * d * 0.2f), glm::vec3(0.55f, 0.1f, 0.55f), matSnow);
+            float fz = cz + facing * (d / 2.0f);
+            addTown(glm::vec3(cx, 0.9f, fz + facing * 0.03f), glm::vec3(0.9f, 1.8f, 0.06f), matDoor);
+            addTown(glm::vec3(cx, 0.06f, fz + facing * 0.5f), glm::vec3(1.4f, 0.12f, 0.8f), matSnow);
+            glm::vec3 winCol = lit ? glm::vec3(1.6f, 1.1f, 0.5f) : glm::vec3(0.05f, 0.08f, 0.14f);
+            addLit(glm::vec3(cx - w * 0.3f, 1.5f, fz + facing * 0.03f), glm::vec3(0.8f, 0.8f, 0.06f), winCol);
+            addLit(glm::vec3(cx + w * 0.3f, 1.5f, fz + facing * 0.03f), glm::vec3(0.8f, 0.8f, 0.06f), winCol);
+            addLit(glm::vec3(cx + 0.75f, 1.9f, fz + facing * 0.12f), glm::vec3(0.14f, 0.22f, 0.14f), glm::vec3(1.8f, 1.2f, 0.5f));
+            colliders.push_back(AABB{ glm::vec3(cx - w / 2, 0.0f, cz - d / 2), glm::vec3(cx + w / 2, h, cz + d / 2) });
+        };
+
+    float northX[6] = { -24.0f, -17.0f, -10.0f, 10.0f, 17.0f, 24.0f };
+    for (int i = 0; i < 6; i++)
+        addHouse(northX[i], 0.25f, 5.5f, 5.0f, 2.8f + 0.3f * (i % 3), 1.0f, wallMats[i % 4], i % 2 == 0);
+
+    for (int i = 0; i < 7; i++)
+        addHouse(-24.0f + 8.0f * i, 14.5f, 5.5f, 5.0f, 2.8f + 0.3f * ((i + 1) % 3), -1.0f, wallMats[(i + 2) % 4], i % 2 == 1);
+
+    for (int i = 0; i < 8; i++)
+    {
+        float lx = -28.0f + i * 8.0f;
+        float lz = (i % 2 == 0) ? 4.2f : 9.8f;
+        addTown(glm::vec3(lx, 1.4f, lz), glm::vec3(0.1f, 2.8f, 0.1f), matPole);
+        addLit(glm::vec3(lx, 2.9f, lz), glm::vec3(0.35f, 0.3f, 0.35f), glm::vec3(2.0f, 1.5f, 0.7f));
+        colliders.push_back(AABB{ glm::vec3(lx - 0.1f, 0.0f, lz - 0.1f), glm::vec3(lx + 0.1f, 3.0f, lz + 0.1f) });
+    }
+
+    auto addPine = [&](float x, float z)
+        {
+            addTown(glm::vec3(x, 0.4f, z), glm::vec3(0.3f, 0.8f, 0.3f), matTrunk);
+            addTown(glm::vec3(x, 1.3f, z), glm::vec3(1.4f, 1.0f, 1.4f), matPine);
+            addTown(glm::vec3(x, 2.1f, z), glm::vec3(1.0f, 0.9f, 1.0f), matPine);
+            addTown(glm::vec3(x, 2.8f, z), glm::vec3(0.6f, 0.8f, 0.6f), matPine);
+            addTown(glm::vec3(x, 3.25f, z), glm::vec3(0.7f, 0.1f, 0.7f), matSnow);
+            colliders.push_back(AABB{ glm::vec3(x - 0.5f, 0.0f, z - 0.5f), glm::vec3(x + 0.5f, 3.5f, z + 0.5f) });
+        };
+
+    float treeX[8] = { -20.0f, -4.0f, 12.0f, 28.0f, -28.0f, -14.0f, 14.0f, 28.0f };
+    float treeZ[8] = { 11.0f, 11.0f, 11.0f, 11.0f, 3.5f, 3.5f, 3.5f, 3.5f };
+    for (int i = 0; i < 8; i++) addPine(treeX[i], treeZ[i]);
+
+    addPine(-6.0f, -6.0f);
+    addPine(6.0f, -7.0f);
+    addPine(-14.0f, -8.0f);
+    addPine(16.0f, -9.0f);
+
+    addTown(glm::vec3(SNOWMAN_X, 0.35f, SNOWMAN_Z), glm::vec3(0.6f, 0.6f, 0.6f), matSnow);
+    addTown(glm::vec3(SNOWMAN_X, 0.85f, SNOWMAN_Z), glm::vec3(0.45f, 0.45f, 0.45f), matSnow);
+    addTown(glm::vec3(SNOWMAN_X, 1.25f, SNOWMAN_Z), glm::vec3(0.32f, 0.32f, 0.32f), matSnow);
+    addTown(glm::vec3(SNOWMAN_X - 0.08f, 1.30f, SNOWMAN_Z - 0.17f), glm::vec3(0.05f, 0.05f, 0.05f), matCoal);
+    addTown(glm::vec3(SNOWMAN_X + 0.08f, 1.30f, SNOWMAN_Z - 0.17f), glm::vec3(0.05f, 0.05f, 0.05f), matCoal);
+    addTown(glm::vec3(SNOWMAN_X, 1.25f, SNOWMAN_Z - 0.22f), glm::vec3(0.06f, 0.06f, 0.15f), matCarrot);
+    addTown(glm::vec3(SNOWMAN_X, 1.08f, SNOWMAN_Z), glm::vec3(0.48f, 0.1f, 0.48f), matScarf);
+    addTown(glm::vec3(SNOWMAN_X, 1.50f, SNOWMAN_Z), glm::vec3(0.28f, 0.25f, 0.28f), matCoal);
+    colliders.push_back(AABB{ glm::vec3(SNOWMAN_X - 0.35f, 0.0f, SNOWMAN_Z - 0.35f), glm::vec3(SNOWMAN_X + 0.35f, 1.8f, SNOWMAN_Z + 0.35f) });
+
+    for (int i = -9; i <= 9; i++)
+        addLit(glm::vec3(i * 4.0f, 0.012f, 7.0f), glm::vec3(1.5f, 0.01f, 0.12f), glm::vec3(0.5f, 0.45f, 0.25f));
 
     std::vector<Surface> furniture = {
         box(glm::vec3(standPos.x, standTop + 0.05f, standPos.z), glm::vec3(0.06f, 0.1f, 0.06f), creamTex),
@@ -602,7 +734,10 @@ int main()
         box(glm::vec3(2.62f, 1.2f, -1.0f), glm::vec3(0.35f, 0.08f, 2.0f), floorTex),
         box(glm::vec3(2.6f, 0.27f, -1.15f), glm::vec3(0.12f, 0.1f, 0.6f), floorTex),
         box(glm::vec3(2.6f, 0.27f, -0.85f), glm::vec3(0.12f, 0.1f, 0.6f), floorTex),
-        box(glm::vec3(-0.85f, 1.0f, 2.68f), glm::vec3(0.04f, 0.04f, 0.06f), darkTex),
+
+        box(glm::vec3(DOOR_X0 - 0.04f, DOOR_H / 2 + 0.04f, DOOR_Z), glm::vec3(0.08f, DOOR_H + 0.08f, 0.16f), woodDoorTex),
+        box(glm::vec3(DOOR_X1 + 0.04f, DOOR_H / 2 + 0.04f, DOOR_Z), glm::vec3(0.08f, DOOR_H + 0.08f, 0.16f), woodDoorTex),
+        box(glm::vec3((DOOR_X0 + DOOR_X1) / 2, DOOR_H + 0.04f, DOOR_Z), glm::vec3(DOOR_X1 - DOOR_X0 + 0.16f, 0.08f, 0.16f), woodDoorTex),
 
         box(glm::vec3(-3.47f, 1.8f, 0.0f), glm::vec3(0.04f, 0.9f, 1.2f), paintingTex)
     };
@@ -644,6 +779,17 @@ int main()
     Surface glass{ makeModel(glm::vec3(0.5f, 1.65f, -2.75f), 90.0f, glm::vec3(1, 0, 0), glm::vec3(3.6f, 1.0f, 1.5f)), blackTex };
     glass.emissive = glm::vec3(0.02f, 0.03f, 0.06f);
     std::vector<Surface> glassList = { glass };
+    const glm::vec3 sunPos(10.0f, 50.0f, -90.0f);
+    std::vector<Surface> sunSurfaces;
+    {
+        Surface halo2{ makeModel(sunPos + glm::vec3(0, 0, -2.0f), 0.0f, glm::vec3(0, 0, 1), glm::vec3(30.0f, 30.0f, 1.0f)), blackTex };
+        halo2.emissive = glm::vec3(0.56f, 0.78f, 1.0f);
+        Surface halo1{ makeModel(sunPos + glm::vec3(0, 0, -1.0f), 0.0f, glm::vec3(0, 0, 1), glm::vec3(21.0f, 21.0f, 1.0f)), blackTex };
+        halo1.emissive = glm::vec3(0.8f, 0.9f, 1.0f);
+        Surface sun{ makeModel(sunPos, 0.0f, glm::vec3(0, 0, 1), glm::vec3(14.0f, 14.0f, 1.0f)), blackTex };
+        sun.emissive = glm::vec3(3.5f, 3.2f, 2.2f);
+        sunSurfaces = { halo2, halo1, sun };
+    }
 
     glm::vec3 ceilingPos(0.5f, 2.3f, -0.6f);
     glm::vec3 ceilingColor(1.0f, 0.88f, 0.7f);
@@ -661,8 +807,8 @@ int main()
         lastFrame = now;
         processInput(window, dt);
 
-        float targetAngle = doorOpen ? 90.0f : 0.0f;
-        doorAngle += (targetAngle - doorAngle) * (dt * 6.0f);
+        float targetAngle = doorOpen ? 95.0f : 0.0f;
+        doorAngle += (targetAngle - doorAngle) * glm::min(dt * 6.0f, 1.0f);
 
         int fbW, fbH;
         glfwGetFramebufferSize(window, &fbW, &fbH);
@@ -677,10 +823,39 @@ int main()
         deskLamp.setEmissive("lamp", lampOn ? shadeGlow : glm::vec3(0.0f));
         ceilingLamp.setEmissive("lamp", ceilingOn ? shadeGlow : glm::vec3(0.0f));
 
-        glm::mat4 projection = glm::perspective(glm::radians(camera.fov), (float)fbW / fbH, 0.1f, 100.0f);
+        glm::vec3 skyC, groundE, mtnE;
+        float bright;
+        if (weather == 0)
+        {
+            skyC = glm::vec3(0.03f, 0.05f, 0.13f);
+            groundE = glm::vec3(0.38f, 0.45f, 0.60f);
+            mtnE = glm::vec3(0.055f, 0.085f, 0.165f);
+            bright = 1.0f;
+        }
+        else if (weather == 1)
+        {
+            skyC = glm::vec3(0.035f, 0.04f, 0.05f);
+            groundE = glm::vec3(0.15f, 0.18f, 0.24f);
+            mtnE = glm::vec3(0.03f, 0.04f, 0.07f);
+            bright = 0.6f;
+        }
+        else
+        {
+            skyC = glm::vec3(0.45f, 0.70f, 0.95f);
+            groundE = glm::vec3(0.80f, 0.86f, 0.95f);
+            mtnE = glm::vec3(0.30f, 0.38f, 0.52f);
+            bright = 2.3f;
+        }
+        outsideQuads[0].emissive = groundE;
+        outsideQuads[1].emissive = groundE * 0.5f;
+        outsideQuads[2].emissive = groundE * 0.9f;
+        for (auto& m : mountains) m.emissive = mtnE;
+        for (size_t i = 0; i < town.size(); i++) town[i].emissive = townBase[i] * bright;
+
+        glm::mat4 projection = glm::perspective(glm::radians(camera.fov), (float)fbW / fbH, 0.1f, 200.0f);
         glm::mat4 view = camera.view();
 
-        glClearColor(0.02f, 0.03f, 0.08f, 1.0f);
+        glClearColor(skyC.r, skyC.g, skyC.b, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         shader.use();
@@ -720,27 +895,38 @@ int main()
         shader.setInt("tex", 0);
         glActiveTexture(GL_TEXTURE0);
 
-        drawSurfaces(shader, quad, 6, outside);
+        drawSurfaces(shader, quad, 6, outsideQuads);
+        drawSurfaces(shader, cube, 36, mountains);
+        if (weather == 2) drawSurfaces(shader, cube, 36, sunSurfaces);
+        drawSurfaces(shader, cube, 36, town);
+        drawSurfaces(shader, cube, 36, townLit);
         drawSurfaces(shader, quad, 6, room);
         drawSurfaces(shader, cube, 36, furniture);
 
         {
-            glm::mat4 doorMat = glm::mat4(1.0f);
-            doorMat = glm::translate(doorMat, glm::vec3(-1.65f, 1.05f, 2.72f));
-            doorMat = glm::rotate(doorMat, glm::radians(doorAngle), glm::vec3(0, 1, 0));
-            doorMat = glm::scale(doorMat, glm::vec3(0.9f, 2.1f, 0.06f));
+            glm::mat4 doorBase = glm::mat4(1.0f);
+            doorBase = glm::translate(doorBase, glm::vec3(DOOR_X0, DOOR_H / 2, DOOR_Z));
+            doorBase = glm::rotate(doorBase, glm::radians(doorAngle), glm::vec3(0, 1, 0));
+
+            glm::mat4 doorMat = glm::translate(doorBase, glm::vec3((DOOR_X1 - DOOR_X0) / 2, 0.0f, 0.0f));
+            doorMat = glm::scale(doorMat, glm::vec3(DOOR_X1 - DOOR_X0 - 0.02f, DOOR_H - 0.02f, 0.06f));
             shader.setMat4("model", doorMat);
             shader.setVec2("uvScale", glm::vec2(1.0f));
             shader.setVec2("uvOffset", glm::vec2(0.0f));
             shader.setVec3("emissive", glm::vec3(0.0f));
+            glBindVertexArray(cube);
             glBindTexture(GL_TEXTURE_2D, woodDoorTex);
             glDrawArrays(GL_TRIANGLES, 0, 36);
 
-            glm::mat4 knobMat = doorMat;
-            knobMat = glm::translate(knobMat, glm::vec3(0.35f, 0.0f, 0.55f));
-            knobMat = glm::scale(knobMat, glm::vec3(0.08f, 0.08f, 0.15f));
+            glm::mat4 knobMat = glm::translate(doorBase, glm::vec3(DOOR_X1 - DOOR_X0 - 0.12f, 0.0f, -0.07f));
+            knobMat = glm::scale(knobMat, glm::vec3(0.08f, 0.08f, 0.1f));
             shader.setMat4("model", knobMat);
             glBindTexture(GL_TEXTURE_2D, brassKnobTex);
+            glDrawArrays(GL_TRIANGLES, 0, 36);
+
+            glm::mat4 knobMat2 = glm::translate(doorBase, glm::vec3(DOOR_X1 - DOOR_X0 - 0.12f, 0.0f, 0.07f));
+            knobMat2 = glm::scale(knobMat2, glm::vec3(0.08f, 0.08f, 0.1f));
+            shader.setMat4("model", knobMat2);
             glDrawArrays(GL_TRIANGLES, 0, 36);
         }
 
@@ -755,15 +941,20 @@ int main()
         glDepthMask(GL_FALSE);
 
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        snowShader.use();
-        snowShader.setMat4("projection", projection);
-        snowShader.setMat4("view", view);
-        snowShader.setFloat("time", now);
-        snowShader.setFloat("baseY", 0.0f);
-        snowShader.setFloat("height", SNOW_HEIGHT);
-        snowShader.setFloat("pointScale", projection[1][1] * fbH * 0.5f);
-        glBindVertexArray(snow);
-        glDrawArrays(GL_POINTS, 0, SNOW_COUNT);
+        if (weather != 2)
+        {
+            Shader& particleShader = (weather == 0) ? snowShader : rainShader;
+            particleShader.use();
+            particleShader.setMat4("projection", projection);
+            particleShader.setMat4("view", view);
+            particleShader.setFloat("time", now);
+            particleShader.setFloat("baseY", 0.0f);
+            particleShader.setFloat("height", SNOW_HEIGHT);
+            particleShader.setFloat("pointScale", projection[1][1] * fbH * 0.5f);
+            particleShader.setVec3("camPos", camera.position);
+            glBindVertexArray(snow);
+            glDrawArrays(GL_POINTS, 0, SNOW_COUNT);
+        }
 
         glBlendFunc(GL_ONE, GL_ONE);
         flameShader.use();
