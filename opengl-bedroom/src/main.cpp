@@ -585,6 +585,111 @@ void drawSurfaces(const Shader& shader, unsigned int vao, int vertexCount, const
     }
 }
 
+// ================= 河流 =================
+struct RiverDef { float baseZ, amp1, freq1, amp2, freq2, phase, halfW; };
+
+float riverCenter(const RiverDef& r, float x)
+{
+    return r.baseZ + r.amp1 * std::sin(x * r.freq1 + r.phase)
+        + r.amp2 * std::sin(x * r.freq2 + r.phase * 2.3f);
+}
+
+float riverHalfW(const RiverDef& r, float x)
+{
+    return r.halfW * (1.0f + 0.25f * std::sin(x * 0.31f + r.phase));
+}
+
+struct Strip { unsigned int vao; int count; };
+
+Strip createRiver(const RiverDef& r, float x0, float x1, float y, float extra, int segs)
+{
+    std::vector<float> v;
+    v.reserve(segs * 6 * 8);
+    auto push = [&](float x, float z, float u, float w)
+        {
+            float a[8] = { x, y, z, 0.0f, 1.0f, 0.0f, u, w };
+            v.insert(v.end(), a, a + 8);
+        };
+    for (int i = 0; i < segs; i++)
+    {
+        float xa = x0 + (x1 - x0) * i / segs;
+        float xb = x0 + (x1 - x0) * (i + 1) / segs;
+        float ca = riverCenter(r, xa), cb = riverCenter(r, xb);
+        float ha = riverHalfW(r, xa) + extra, hb = riverHalfW(r, xb) + extra;
+        push(xa, ca - ha, 0, 0); push(xb, cb - hb, 1, 0); push(xb, cb + hb, 1, 1);
+        push(xb, cb + hb, 1, 1); push(xa, ca + ha, 0, 1); push(xa, ca - ha, 0, 0);
+    }
+    return Strip{ createVAO(v.data(), v.size() * sizeof(float)), segs * 6 };
+}
+
+// ================= 山 =================
+const int MTN_SEG = 7;
+
+struct Mountain
+{
+    glm::vec3 pos;
+    float rx, rz, height, yaw, layer; // layer: 0=近, 1=远（越远越朦胧）
+};
+
+// 单位圆锥：底面半径1、高1，只有侧面
+unsigned int createCone()
+{
+    std::vector<float> v;
+    for (int k = 0; k < MTN_SEG; k++)
+    {
+        float a0 = k * 6.2831853f / MTN_SEG;
+        float a1 = (k + 1) * 6.2831853f / MTN_SEG;
+        float m = (a0 + a1) * 0.5f;
+        glm::vec3 n = glm::normalize(glm::vec3(std::cos(m), 0.6f, std::sin(m)));
+        float p[3][5] = {
+            { std::cos(a0), 0.0f, std::sin(a0), 0.0f, 0.0f },
+            { std::cos(a1), 0.0f, std::sin(a1), 1.0f, 0.0f },
+            { 0.0f,         1.0f, 0.0f,         0.5f, 1.0f }
+        };
+        for (auto& q : p)
+        {
+            float a[8] = { q[0], q[1], q[2], n.x, n.y, n.z, q[3], q[4] };
+            v.insert(v.end(), a, a + 8);
+        }
+    }
+    return createVAO(v.data(), v.size() * sizeof(float));
+}
+
+// 每个山坡面单独设置亮度 -> 有棱角的低多边形光影；上部是雪顶
+void drawMountains(const Shader& shader, unsigned int cone, unsigned int tex,
+    const std::vector<Mountain>& ms,
+    glm::vec3 bodyCol, glm::vec3 capCol, glm::vec3 haze)
+{
+    const float lightAng = std::atan2(0.6f, -0.7f);
+    glBindVertexArray(cone);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    shader.setVec2("uvScale", glm::vec2(1.0f));
+    shader.setVec2("uvOffset", glm::vec2(0.0f));
+    for (const Mountain& m : ms)
+    {
+        for (int part = 0; part < 2; part++)
+        {
+            float s = part ? 0.43f : 1.0f;
+            glm::mat4 mat(1.0f);
+            mat = glm::translate(mat, m.pos + glm::vec3(0.0f, part ? m.height * 0.59f : 0.0f, 0.0f));
+            mat = glm::rotate(mat, m.yaw, glm::vec3(0, 1, 0));
+            mat = glm::scale(mat, glm::vec3(m.rx * s, m.height * s, m.rz * s));
+            shader.setMat4("model", mat);
+
+            glm::vec3 base = part ? capCol : bodyCol;
+            for (int k = 0; k < MTN_SEG; k++)
+            {
+                float ang = (k + 0.5f) * 6.2831853f / MTN_SEG - m.yaw;
+                float shade = 0.5f + 0.5f * std::cos(ang - lightAng);
+                glm::vec3 c = base * (0.55f + 0.65f * shade);
+                c = glm::mix(c, haze, m.layer * 0.55f);
+                shader.setVec3("emissive", c);
+                glDrawArrays(GL_TRIANGLES, k * 3, 3);
+            }
+        }
+    }
+}
+
 int main()
 {
     glfwInit();
@@ -629,6 +734,7 @@ int main()
     unsigned int cube = createCube();
     unsigned int billboard = createBillboard();
     unsigned int snow = createSnow(SNOW_COUNT);
+    unsigned int cone = createCone();
 
     unsigned int floorTex = loadTexture("assets/textures/floor.jpg");
     unsigned int wallTex = loadTexture("assets/textures/wall.jpg");
@@ -648,7 +754,6 @@ int main()
     unsigned int curtainVelvet = makeColorTexture(45, 75, 115);
     unsigned int curtainTrim = makeColorTexture(220, 185, 75);
 
-    unsigned int mountainTex = makeColorTexture(55, 75, 100);
     unsigned int woodDoorTex = makeColorTexture(110, 65, 35);
     unsigned int brassKnobTex = makeColorTexture(200, 175, 80);
     unsigned int paintingTex = makeColorTexture(180, 150, 110);
@@ -729,20 +834,54 @@ int main()
     };
 
     std::vector<Surface> outsideQuads;
-    outsideQuads.push_back(Surface{ makeModel(glm::vec3(0.0f, -0.02f, 0.0f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(160.0f, 1.0f, 160.0f)), blackTex });
+    // 地面铺大一点，远山脚下不会露出天空色
+    outsideQuads.push_back(Surface{ makeModel(glm::vec3(0.0f, -0.02f, 0.0f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(320.0f, 1.0f, 320.0f)), blackTex });
     outsideQuads.push_back(Surface{ makeModel(glm::vec3(0.0f, 0.004f, 7.0f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(80.0f, 1.0f, 5.0f)), blackTex });
     outsideQuads.push_back(Surface{ makeModel(glm::vec3(-1.65f, 0.004f, 3.625f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(1.0f, 1.0f, 1.75f)), blackTex });
 
-    std::vector<Surface> mountains = {
-        box(glm::vec3(-10.0f, 3.5f, -18.0f), glm::vec3(16.0f, 7.0f, 2.0f), mountainTex),
-        box(glm::vec3(10.0f, 4.0f, -20.0f), glm::vec3(18.0f, 8.0f, 2.0f), mountainTex),
-        box(glm::vec3(-30.0f, 5.0f, -24.0f), glm::vec3(20.0f, 10.0f, 3.0f), mountainTex),
-        box(glm::vec3(30.0f, 4.5f, -24.0f), glm::vec3(22.0f, 9.0f, 3.0f), mountainTex),
-        box(glm::vec3(-18.0f, 6.0f, 52.0f), glm::vec3(36.0f, 12.0f, 3.0f), mountainTex),
-        box(glm::vec3(20.0f, 5.0f, 54.0f), glm::vec3(34.0f, 10.0f, 3.0f), mountainTex),
-        box(glm::vec3(-46.0f, 5.0f, 12.0f), glm::vec3(3.0f, 10.0f, 70.0f), mountainTex),
-        box(glm::vec3(46.0f, 5.0f, 12.0f), glm::vec3(3.0f, 10.0f, 70.0f), mountainTex)
-    };
+    // ---------- 山脉 ----------
+    std::vector<Mountain> mountainList;
+    {
+        std::mt19937 mr(7);
+        auto rnd = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(mr); };
+        auto add = [&](float x, float z, float h, float layer)
+            {
+                // 北面：不挡住月亮 / 白天太阳的视线
+                if (std::fabs(x - 10.0f) < 30.0f && z < 0.0f) h = glm::min(h, 0.33f * std::fabs(z));
+                // 西面：不挡住黄昏的落日（5 号天气）
+                if (x < -30.0f && std::fabs(z - 0.1f * std::fabs(x)) < 40.0f) h = glm::min(h, 0.17f * std::fabs(x));
+                float r = h * rnd(0.95f, 1.35f);
+                mountainList.push_back(Mountain{ glm::vec3(x, 0.0f, z), r, r * rnd(0.8f, 1.1f), h, rnd(0.0f, 6.28f), layer });
+            };
+
+        // 北面三层山脉（窗外主视野）
+        const float backZ[3] = { -42.0f, -60.0f, -82.0f };
+        const float backH[3] = { 14.0f, 22.0f, 32.0f };
+        for (int L = 0; L < 3; L++)
+            for (float x = -100.0f; x <= 100.0f; x += rnd(13.0f, 20.0f))
+                add(x + rnd(-3.0f, 3.0f), backZ[L] + rnd(-5.0f, 5.0f), backH[L] * rnd(0.7f, 1.25f), L / 2.0f);
+
+        // 东西两侧
+        for (int side = -1; side <= 1; side += 2)
+            for (float z = -50.0f; z <= 95.0f; z += rnd(14.0f, 20.0f))
+                add(side * (78.0f + rnd(0.0f, 20.0f)), z + rnd(-4.0f, 4.0f), rnd(18.0f, 30.0f), 0.5f);
+
+        // 南面远山
+        for (float x = -100.0f; x <= 100.0f; x += rnd(15.0f, 22.0f))
+            add(x, 92.0f + rnd(-4.0f, 6.0f), rnd(16.0f, 28.0f), 0.8f);
+    }
+
+    // ---------- 河流：北边流动的小河（窗外）、南边冰封的河 ----------
+    RiverDef northRiver{ -15.0f, 2.2f, 0.11f, 0.8f, 0.27f, 0.6f, 1.9f };
+    RiverDef southRiver{ 30.0f, 2.5f, 0.09f, 0.9f, 0.23f, 2.1f, 2.2f };
+    Strip northIce = createRiver(northRiver, -150.0f, 150.0f, 0.012f, 0.7f, 300);
+    Strip northWater = createRiver(northRiver, -150.0f, 150.0f, 0.024f, 0.0f, 300);
+    Strip southIce = createRiver(southRiver, -150.0f, 150.0f, 0.012f, 0.9f, 300);
+    Strip southFrozen = createRiver(southRiver, -150.0f, 150.0f, 0.024f, 0.0f, 300);
+    std::vector<Surface> northIceL = { Surface{ glm::mat4(1.0f), blackTex } };
+    std::vector<Surface> northWaterL = { Surface{ glm::mat4(1.0f), blackTex } };
+    std::vector<Surface> southIceL = { Surface{ glm::mat4(1.0f), blackTex } };
+    std::vector<Surface> southFrozenL = { Surface{ glm::mat4(1.0f), blackTex } };
 
     std::vector<Surface> town;
     std::vector<glm::vec3> townBase;
@@ -816,6 +955,46 @@ int main()
     addPine(6.0f, -7.0f);
     addPine(-14.0f, -8.0f);
     addPine(16.0f, -9.0f);
+
+    // ---------- 小河上的木桥（带灯笼） ----------
+    auto addBridge = [&](const RiverDef& r, float x)
+        {
+            float cz = riverCenter(r, x);
+            float len = (riverHalfW(r, x) + 0.9f) * 2.0f;
+            addTown(glm::vec3(x, 0.30f, cz), glm::vec3(1.8f, 0.14f, len), matDoor);
+            addTown(glm::vec3(x, 0.15f, cz - len / 2 - 0.3f), glm::vec3(1.8f, 0.3f, 0.6f), matDoor);
+            addTown(glm::vec3(x, 0.15f, cz + len / 2 + 0.3f), glm::vec3(1.8f, 0.3f, 0.6f), matDoor);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float rx = x + s * 0.85f;
+                addTown(glm::vec3(rx, 0.95f, cz), glm::vec3(0.06f, 0.07f, len), matTrunk);
+                for (int i = 0; i <= 4; i++)
+                {
+                    float pz = cz - len / 2 + len * i / 4.0f;
+                    addTown(glm::vec3(rx, 0.62f, pz), glm::vec3(0.09f, 0.65f, 0.09f), matTrunk);
+                    if (i % 2 == 0)
+                        addLit(glm::vec3(rx, 1.07f, pz), glm::vec3(0.14f, 0.14f, 0.14f), glm::vec3(2.0f, 1.4f, 0.6f));
+                }
+            }
+        };
+    addBridge(northRiver, 5.0f);
+
+    // ---------- 河岸与山脚的松林 ----------
+    {
+        std::mt19937 fr(99);
+        auto rnd = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(fr); };
+        auto tryPine = [&](float x, float z)
+            {
+                if (std::fabs(z - riverCenter(northRiver, x)) < riverHalfW(northRiver, x) + 2.2f) return;
+                if (std::fabs(z - riverCenter(southRiver, x)) < riverHalfW(southRiver, x) + 2.2f) return;
+                if (z > -12.0f && z < -3.0f && std::fabs(x - 2.0f) < 11.0f) return; // 窗外视野通道
+                if (z > -3.0f && z < 20.0f && std::fabs(x) < 40.0f) return;         // 镇区
+                addPine(x, z);
+            };
+        for (int i = 0; i < 90; i++) tryPine(rnd(-60.0f, 60.0f), rnd(-24.0f, -4.0f));
+        for (int i = 0; i < 50; i++) tryPine(rnd(-45.0f, 45.0f), rnd(20.0f, 55.0f));
+        for (int i = 0; i < 50; i++) tryPine((rnd(0.0f, 1.0f) < 0.5f ? -1.0f : 1.0f) * rnd(32.0f, 60.0f), rnd(-10.0f, 30.0f));
+    }
 
     addTown(glm::vec3(SNOWMAN_X, 0.35f, SNOWMAN_Z), glm::vec3(0.6f, 0.6f, 0.6f), matSnow);
     addTown(glm::vec3(SNOWMAN_X, 0.85f, SNOWMAN_Z), glm::vec3(0.45f, 0.45f, 0.45f), matSnow);
@@ -900,17 +1079,6 @@ int main()
     Surface glass{ makeModel(glm::vec3(0.5f, 1.65f, -2.75f), 90.0f, glm::vec3(1, 0, 0), glm::vec3(3.6f, 1.0f, 1.5f)), blackTex };
     glass.emissive = glm::vec3(0.02f, 0.03f, 0.06f);
     std::vector<Surface> glassList = { glass };
-    const glm::vec3 sunPos(10.0f, 50.0f, -90.0f);
-    std::vector<Surface> sunSurfaces;
-    {
-        Surface halo2{ makeModel(sunPos + glm::vec3(0, 0, -2.0f), 0.0f, glm::vec3(0, 0, 1), glm::vec3(30.0f, 30.0f, 1.0f)), blackTex };
-        halo2.emissive = glm::vec3(0.56f, 0.78f, 1.0f);
-        Surface halo1{ makeModel(sunPos + glm::vec3(0, 0, -1.0f), 0.0f, glm::vec3(0, 0, 1), glm::vec3(21.0f, 21.0f, 1.0f)), blackTex };
-        halo1.emissive = glm::vec3(0.8f, 0.9f, 1.0f);
-        Surface sun{ makeModel(sunPos, 0.0f, glm::vec3(0, 0, 1), glm::vec3(14.0f, 14.0f, 1.0f)), blackTex };
-        sun.emissive = glm::vec3(3.5f, 3.2f, 2.2f);
-        sunSurfaces = { halo2, halo1, sun };
-    }
 
     glm::vec3 ceilingPos(0.5f, 2.3f, -0.6f);
     glm::vec3 ceilingColor(1.0f, 0.88f, 0.7f);
@@ -1011,7 +1179,7 @@ int main()
         }
         else
         {
-            skyC = glm::vec3(0.45f, 0.70f, 0.95f);
+            skyC = glm::vec3(0.70f, 0.85f, 1.0f);
             groundE = glm::vec3(0.80f, 0.86f, 0.95f);
             mtnE = glm::vec3(0.30f, 0.38f, 0.52f);
             bright = 2.3f;
@@ -1019,10 +1187,24 @@ int main()
         outsideQuads[0].emissive = groundE;
         outsideQuads[1].emissive = groundE * 0.5f;
         outsideQuads[2].emissive = groundE * 0.9f;
-        for (auto& m : mountains) m.emissive = mtnE;
         for (size_t i = 0; i < town.size(); i++) town[i].emissive = townBase[i] * bright;
 
-        glm::mat4 projection = glm::perspective(glm::radians(camera.fov), (float)fbW / fbH, 0.1f, 200.0f);
+        // 山：雪顶、远山雾色；河：冰边、水面、冰面
+        glm::vec3 capE = groundE * 0.95f;
+        glm::vec3 haze = glm::mix(skyC, groundE, 0.35f);
+        glm::vec3 iceE, waterE;
+        if (weather == 0) { iceE = glm::vec3(0.30f, 0.40f, 0.58f); waterE = glm::vec3(0.05f, 0.13f, 0.28f); }
+        else if (weather == 1) { iceE = glm::vec3(0.12f, 0.16f, 0.22f); waterE = glm::vec3(0.03f, 0.06f, 0.10f); }
+        else if (weather == 3) { iceE = glm::vec3(0.22f, 0.30f, 0.48f); waterE = glm::vec3(0.03f, 0.08f, 0.20f); }
+        else if (weather == 4) { iceE = glm::vec3(0.75f, 0.55f, 0.50f); waterE = glm::vec3(0.58f, 0.32f, 0.28f); }
+        else { iceE = glm::vec3(0.62f, 0.78f, 0.95f); waterE = glm::vec3(0.15f, 0.45f, 0.75f); }
+        float shimmer = 1.0f + 0.12f * std::sin(now * 1.7f);
+        northIceL[0].emissive = iceE;
+        northWaterL[0].emissive = waterE * shimmer;
+        southIceL[0].emissive = iceE;
+        southFrozenL[0].emissive = iceE * glm::vec3(1.1f, 1.2f, 1.2f);
+
+        glm::mat4 projection = glm::perspective(glm::radians(camera.fov), (float)fbW / fbH, 0.1f, 300.0f);
         glm::vec3 bob = glm::vec3(0.0f, 1.0f, 0.0f) * (std::sin(bobPhase) * bobAmp)
             + camera.right * (std::cos(bobPhase * 0.5f) * bobAmp * 0.6f);
         glm::vec3 eye = camera.position + bob;
@@ -1031,7 +1213,8 @@ int main()
         glClearColor(skyC.r, skyC.g, skyC.b, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        if (weather == 3 || weather == 4)
+        // 天空：3 号（白天）、4 号（月夜）、5 号（黄昏）都用天空着色器画出圆盘太阳 / 月亮
+        if (weather == 2 || weather == 3 || weather == 4)
         {
             glm::mat4 viewNoMove = glm::lookAt(glm::vec3(0.0f), camera.front, glm::vec3(0.0f, 1.0f, 0.0f));
             glDisable(GL_DEPTH_TEST);
@@ -1050,7 +1233,7 @@ int main()
                 skyShader.setVec3("hazeColor", glm::vec3(0.0f));
                 skyShader.setFloat("moonMode", 1.0f);
             }
-            else
+            else if (weather == 4)
             {
                 skyShader.setVec3("horizon", glm::vec3(0.98f, 0.52f, 0.28f));
                 skyShader.setVec3("zenith", glm::vec3(0.22f, 0.20f, 0.42f));
@@ -1060,6 +1243,19 @@ int main()
                 skyShader.setVec3("glowColor", glm::vec3(1.0f, 0.55f, 0.2f));
                 skyShader.setFloat("glowPow", 8.0f);
                 skyShader.setVec3("hazeColor", glm::vec3(0.35f, 0.12f, 0.05f));
+                skyShader.setFloat("moonMode", 0.0f);
+            }
+            else
+            {
+                // 白天：和黄昏同样的圆盘太阳，只是升到高空、天色换成蔚蓝
+                skyShader.setVec3("horizon", glm::vec3(0.70f, 0.85f, 1.0f));
+                skyShader.setVec3("zenith", glm::vec3(0.16f, 0.40f, 0.85f));
+                skyShader.setVec3("discDir", glm::vec3(0.35f, 0.60f, -0.80f));
+                skyShader.setVec3("discColor", glm::vec3(1.0f, 0.97f, 0.85f));
+                skyShader.setFloat("discCos", 0.99925f);
+                skyShader.setVec3("glowColor", glm::vec3(1.0f, 0.90f, 0.65f));
+                skyShader.setFloat("glowPow", 10.0f);
+                skyShader.setVec3("hazeColor", glm::vec3(0.12f, 0.18f, 0.26f));
                 skyShader.setFloat("moonMode", 0.0f);
             }
             glBindVertexArray(emptyVAO);
@@ -1106,8 +1302,11 @@ int main()
         glActiveTexture(GL_TEXTURE0);
 
         drawSurfaces(shader, quad, 6, outsideQuads);
-        drawSurfaces(shader, cube, 36, mountains);
-        if (weather == 2) drawSurfaces(shader, cube, 36, sunSurfaces);
+        drawSurfaces(shader, northIce.vao, northIce.count, northIceL);
+        drawSurfaces(shader, northWater.vao, northWater.count, northWaterL);
+        drawSurfaces(shader, southIce.vao, southIce.count, southIceL);
+        drawSurfaces(shader, southFrozen.vao, southFrozen.count, southFrozenL);
+        drawMountains(shader, cone, blackTex, mountainList, mtnE, capE, haze);
         drawSurfaces(shader, cube, 36, town);
         drawSurfaces(shader, cube, 36, townLit);
         drawSurfaces(shader, quad, 6, room);
