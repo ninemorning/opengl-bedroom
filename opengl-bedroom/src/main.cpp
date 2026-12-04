@@ -27,8 +27,8 @@ const float DOOR_X1 = -1.15f;
 const float DOOR_H = 2.1f;
 const float DOOR_Z = 2.72f;
 const float PLAYER_R = 0.15f;
-const float SNOWMAN_X = 1.2f;
-const float SNOWMAN_Z = 3.6f;
+const float SNOWMAN_X = -0.2f;
+const float SNOWMAN_Z = 4.4f;
 const int STAR_COUNT = 1500;
 const float WALK_SPEED = 2.5f;
 const float RUN_SPEED = 6.0f;
@@ -111,6 +111,57 @@ struct AABB
     }
 };
 
+struct Frustum
+{
+    glm::vec4 p[6];
+
+    void update(const glm::mat4& m)
+    {
+        for (int i = 0; i < 3; i++)
+            for (int s = 0; s < 2; s++)
+            {
+                float sg = s ? -1.0f : 1.0f;
+                glm::vec4 pl(m[0][3] + sg * m[0][i], m[1][3] + sg * m[1][i], m[2][3] + sg * m[2][i], m[3][3] + sg * m[3][i]);
+                pl /= glm::length(glm::vec3(pl));
+                p[i * 2 + s] = pl;
+            }
+    }
+
+    bool sphere(const glm::vec3& c, float r) const
+    {
+        for (int i = 0; i < 6; i++)
+            if (glm::dot(glm::vec3(p[i]), c) + p[i].w < -r) return false;
+        return true;
+    }
+};
+
+Frustum frustum;
+
+// ================= 河流与山（碰撞要用，所以放在最前面） =================
+struct RiverDef { float baseZ, amp1, freq1, amp2, freq2, phase, halfW; };
+
+float riverCenter(const RiverDef& r, float x)
+{
+    return r.baseZ + r.amp1 * std::sin(x * r.freq1 + r.phase)
+        + r.amp2 * std::sin(x * r.freq2 + r.phase * 2.3f);
+}
+
+float riverHalfW(const RiverDef& r, float x)
+{
+    return r.halfW * (1.0f + 0.25f * std::sin(x * 0.31f + r.phase));
+}
+
+struct Mountain
+{
+    glm::vec3 pos;
+    float rx, rz, height, yaw, layer; // layer: 0=近, 1=远（越远越朦胧）
+};
+
+const RiverDef northRiver{ -15.0f, 2.2f, 0.11f, 0.8f, 0.27f, 0.6f, 1.9f };
+const RiverDef southRiver{ 30.0f, 2.5f, 0.09f, 0.9f, 0.23f, 2.1f, 2.2f };
+const float BRIDGE_X = 5.0f;
+std::vector<Mountain> mountainList;
+
 std::vector<AABB> colliders = {
     { glm::vec3(-ROOM_W / 2, 0, -ROOM_D / 2), glm::vec3(-ROOM_W / 2 + 0.2f, ROOM_H, ROOM_D / 2) },
     { glm::vec3(ROOM_W / 2 - 0.2f, 0, -ROOM_D / 2), glm::vec3(ROOM_W / 2, ROOM_H, ROOM_D / 2) },
@@ -120,13 +171,7 @@ std::vector<AABB> colliders = {
     { glm::vec3(-3.2f, 0, -2.3f), glm::vec3(-2.0f, 2.0f, -1.1f) },
     { glm::vec3(-0.2f, 0, -2.5f), glm::vec3(1.2f, 1.5f, -1.5f) },
     { glm::vec3(0.0f, 0, 1.0f), glm::vec3(1.2f, 1.5f, 2.0f) },
-    { glm::vec3(2.3f, 0, -1.8f), glm::vec3(3.5f, 3.0f, -0.2f) },
-
-    { glm::vec3(-40.0f, 0, 3.9f), glm::vec3(-2.35f, 10.0f, 4.0f) },
-    { glm::vec3(-0.95f, 0, 3.9f), glm::vec3(40.0f, 10.0f, 4.0f) },
-    { glm::vec3(-2.45f, 0, ROOM_D / 2), glm::vec3(-2.35f, 10.0f, 4.0f) },
-    { glm::vec3(-0.95f, 0, ROOM_D / 2), glm::vec3(-0.85f, 10.0f, 4.0f) },
-    { glm::vec3(-40.0f, 0, 10.3f), glm::vec3(40.0f, 10.0f, 10.4f) }
+    { glm::vec3(2.3f, 0, -1.8f), glm::vec3(3.5f, 3.0f, -0.2f) }
 };
 
 AABB doorGap = { glm::vec3(DOOR_X0, 0, ROOM_D / 2 - 0.2f), glm::vec3(DOOR_X1, ROOM_H, ROOM_D / 2) };
@@ -136,6 +181,21 @@ bool blockedAt(const glm::vec3& p)
     for (const auto& b : colliders)
         if (b.check(p, PLAYER_R)) return true;
     if (!doorOpen && doorGap.check(p, PLAYER_R)) return true;
+
+    // 山：圆锥体，越往上越窄，贴着山坡走会被挡住，不会穿进山里
+    for (const auto& m : mountainList)
+    {
+        float k = 1.0f - 1.6f / m.height;
+        if (k <= 0.0f) continue;
+        float dx = p.x - m.pos.x, dz = p.z - m.pos.z;
+        float rr = 0.5f * (m.rx + m.rz) * 0.8f * k;
+        if (dx * dx + dz * dz < rr * rr) return true;
+    }
+
+    // 北边的小河：只能从桥上过
+    float dRiver = std::fabs(p.z - riverCenter(northRiver, p.x));
+    if (dRiver < riverHalfW(northRiver, p.x) + 0.2f && std::fabs(p.x - BRIDGE_X) > 1.0f) return true;
+
     return false;
 }
 
@@ -269,8 +329,8 @@ void processInput(GLFWwindow* window, float dt)
         else camera.position = oldPos;
     }
 
-    camera.position.x = glm::clamp(camera.position.x, -30.0f, 30.0f);
-    camera.position.z = glm::clamp(camera.position.z, -8.0f, 38.0f);
+    camera.position.x = glm::clamp(camera.position.x, -75.0f, 75.0f);
+    camera.position.z = glm::clamp(camera.position.z, -75.0f, 85.0f);
 
     if (keyPressedOnce(window, GLFW_KEY_L, lWasDown)) lampOn = !lampOn;
     if (keyPressedOnce(window, GLFW_KEY_K, kWasDown)) ceilingOn = !ceilingOn;
@@ -571,33 +631,32 @@ Surface frontWallPiece(float x0, float x1, float y0, float y1, unsigned int tex)
     return s;
 }
 
-void drawSurfaces(const Shader& shader, unsigned int vao, int vertexCount, const std::vector<Surface>& surfaces)
+void drawSurfaces(const Shader& shader, unsigned int vao, int vertexCount, const std::vector<Surface>& surfaces, const Frustum* fr = nullptr)
 {
     glBindVertexArray(vao);
+    glm::vec2 lastScale(-1e9f), lastOffset(-1e9f);
+    glm::vec3 lastEmi(-1e9f);
+    unsigned int lastTex = 0;
     for (const Surface& s : surfaces)
     {
+        if (fr)
+        {
+            float sx = glm::length(glm::vec3(s.model[0]));
+            float sy = glm::length(glm::vec3(s.model[1]));
+            float sz = glm::length(glm::vec3(s.model[2]));
+            float r = 0.5f * std::sqrt(sx * sx + sy * sy + sz * sz);
+            if (!fr->sphere(glm::vec3(s.model[3]), r)) continue;
+        }
         shader.setMat4("model", s.model);
-        shader.setVec2("uvScale", s.uvScale);
-        shader.setVec2("uvOffset", s.uvOffset);
-        shader.setVec3("emissive", s.emissive);
-        glBindTexture(GL_TEXTURE_2D, s.texture);
+        if (s.uvScale != lastScale) { shader.setVec2("uvScale", s.uvScale); lastScale = s.uvScale; }
+        if (s.uvOffset != lastOffset) { shader.setVec2("uvOffset", s.uvOffset); lastOffset = s.uvOffset; }
+        if (s.emissive != lastEmi) { shader.setVec3("emissive", s.emissive); lastEmi = s.emissive; }
+        if (s.texture != lastTex) { glBindTexture(GL_TEXTURE_2D, s.texture); lastTex = s.texture; }
         glDrawArrays(GL_TRIANGLES, 0, vertexCount);
     }
 }
 
 // ================= 河流 =================
-struct RiverDef { float baseZ, amp1, freq1, amp2, freq2, phase, halfW; };
-
-float riverCenter(const RiverDef& r, float x)
-{
-    return r.baseZ + r.amp1 * std::sin(x * r.freq1 + r.phase)
-        + r.amp2 * std::sin(x * r.freq2 + r.phase * 2.3f);
-}
-
-float riverHalfW(const RiverDef& r, float x)
-{
-    return r.halfW * (1.0f + 0.25f * std::sin(x * 0.31f + r.phase));
-}
 
 struct Strip { unsigned int vao; int count; };
 
@@ -625,11 +684,6 @@ Strip createRiver(const RiverDef& r, float x0, float x1, float y, float extra, i
 // ================= 山 =================
 const int MTN_SEG = 7;
 
-struct Mountain
-{
-    glm::vec3 pos;
-    float rx, rz, height, yaw, layer; // layer: 0=近, 1=远（越远越朦胧）
-};
 
 // 单位圆锥：底面半径1、高1，只有侧面
 unsigned int createCone()
@@ -665,8 +719,18 @@ void drawMountains(const Shader& shader, unsigned int cone, unsigned int tex,
     glBindTexture(GL_TEXTURE_2D, tex);
     shader.setVec2("uvScale", glm::vec2(1.0f));
     shader.setVec2("uvOffset", glm::vec2(0.0f));
+    float shades[MTN_SEG];
     for (const Mountain& m : ms)
     {
+        float rad = glm::max(glm::max(m.rx, m.rz), m.height);
+        if (!frustum.sphere(m.pos + glm::vec3(0.0f, m.height * 0.5f, 0.0f), rad)) continue;
+
+        for (int k = 0; k < MTN_SEG; k++)
+        {
+            float ang = (k + 0.5f) * 6.2831853f / MTN_SEG - m.yaw;
+            shades[k] = 0.55f + 0.65f * (0.5f + 0.5f * std::cos(ang - lightAng));
+        }
+
         for (int part = 0; part < 2; part++)
         {
             float s = part ? 0.43f : 1.0f;
@@ -679,10 +743,7 @@ void drawMountains(const Shader& shader, unsigned int cone, unsigned int tex,
             glm::vec3 base = part ? capCol : bodyCol;
             for (int k = 0; k < MTN_SEG; k++)
             {
-                float ang = (k + 0.5f) * 6.2831853f / MTN_SEG - m.yaw;
-                float shade = 0.5f + 0.5f * std::cos(ang - lightAng);
-                glm::vec3 c = base * (0.55f + 0.65f * shade);
-                c = glm::mix(c, haze, m.layer * 0.55f);
+                glm::vec3 c = glm::mix(base * shades[k], haze, m.layer * 0.55f);
                 shader.setVec3("emissive", c);
                 glDrawArrays(GL_TRIANGLES, k * 3, 3);
             }
@@ -705,6 +766,7 @@ int main()
         return -1;
     }
     glfwMakeContextCurrent(window);
+    glfwSwapInterval(1);
     glfwSetFramebufferSizeCallback(window, framebufferSizeCallback);
     glfwSetCursorPosCallback(window, mouseCallback);
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -840,7 +902,6 @@ int main()
     outsideQuads.push_back(Surface{ makeModel(glm::vec3(-1.65f, 0.004f, 3.625f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(1.0f, 1.0f, 1.75f)), blackTex });
 
     // ---------- 山脉 ----------
-    std::vector<Mountain> mountainList;
     {
         std::mt19937 mr(7);
         auto rnd = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(mr); };
@@ -872,8 +933,6 @@ int main()
     }
 
     // ---------- 河流：北边流动的小河（窗外）、南边冰封的河 ----------
-    RiverDef northRiver{ -15.0f, 2.2f, 0.11f, 0.8f, 0.27f, 0.6f, 1.9f };
-    RiverDef southRiver{ 30.0f, 2.5f, 0.09f, 0.9f, 0.23f, 2.1f, 2.2f };
     Strip northIce = createRiver(northRiver, -150.0f, 150.0f, 0.012f, 0.7f, 300);
     Strip northWater = createRiver(northRiver, -150.0f, 150.0f, 0.024f, 0.0f, 300);
     Strip southIce = createRiver(southRiver, -150.0f, 150.0f, 0.012f, 0.9f, 300);
@@ -937,13 +996,11 @@ int main()
         colliders.push_back(AABB{ glm::vec3(lx - 0.1f, 0.0f, lz - 0.1f), glm::vec3(lx + 0.1f, 3.0f, lz + 0.1f) });
     }
 
+    // 室外所有的树都用和屋里一样的圣诞树模型，这里只记录位置并加碰撞，绘制在主循环里
+    std::vector<glm::vec3> xmasTrees;
     auto addPine = [&](float x, float z)
         {
-            addTown(glm::vec3(x, 0.4f, z), glm::vec3(0.3f, 0.8f, 0.3f), matTrunk);
-            addTown(glm::vec3(x, 1.3f, z), glm::vec3(1.4f, 1.0f, 1.4f), matPine);
-            addTown(glm::vec3(x, 2.1f, z), glm::vec3(1.0f, 0.9f, 1.0f), matPine);
-            addTown(glm::vec3(x, 2.8f, z), glm::vec3(0.6f, 0.8f, 0.6f), matPine);
-            addTown(glm::vec3(x, 3.25f, z), glm::vec3(0.7f, 0.1f, 0.7f), matSnow);
+            xmasTrees.push_back(glm::vec3(x, 0.0f, z));
             colliders.push_back(AABB{ glm::vec3(x - 0.5f, 0.0f, z - 0.5f), glm::vec3(x + 0.5f, 3.5f, z + 0.5f) });
         };
 
@@ -977,7 +1034,7 @@ int main()
                 }
             }
         };
-    addBridge(northRiver, 5.0f);
+    addBridge(northRiver, BRIDGE_X);
 
     // ---------- 河岸与山脚的松林 ----------
     {
@@ -999,9 +1056,9 @@ int main()
     addTown(glm::vec3(SNOWMAN_X, 0.35f, SNOWMAN_Z), glm::vec3(0.6f, 0.6f, 0.6f), matSnow);
     addTown(glm::vec3(SNOWMAN_X, 0.85f, SNOWMAN_Z), glm::vec3(0.45f, 0.45f, 0.45f), matSnow);
     addTown(glm::vec3(SNOWMAN_X, 1.25f, SNOWMAN_Z), glm::vec3(0.32f, 0.32f, 0.32f), matSnow);
-    addTown(glm::vec3(SNOWMAN_X - 0.08f, 1.30f, SNOWMAN_Z - 0.17f), glm::vec3(0.05f, 0.05f, 0.05f), matCoal);
-    addTown(glm::vec3(SNOWMAN_X + 0.08f, 1.30f, SNOWMAN_Z - 0.17f), glm::vec3(0.05f, 0.05f, 0.05f), matCoal);
-    addTown(glm::vec3(SNOWMAN_X, 1.25f, SNOWMAN_Z - 0.22f), glm::vec3(0.06f, 0.06f, 0.15f), matCarrot);
+    addTown(glm::vec3(SNOWMAN_X - 0.17f, 1.30f, SNOWMAN_Z - 0.08f), glm::vec3(0.05f, 0.05f, 0.05f), matCoal);
+    addTown(glm::vec3(SNOWMAN_X - 0.17f, 1.30f, SNOWMAN_Z + 0.08f), glm::vec3(0.05f, 0.05f, 0.05f), matCoal);
+    addTown(glm::vec3(SNOWMAN_X - 0.22f, 1.25f, SNOWMAN_Z), glm::vec3(0.15f, 0.06f, 0.06f), matCarrot);
     addTown(glm::vec3(SNOWMAN_X, 1.08f, SNOWMAN_Z), glm::vec3(0.48f, 0.1f, 0.48f), matScarf);
     addTown(glm::vec3(SNOWMAN_X, 1.50f, SNOWMAN_Z), glm::vec3(0.28f, 0.25f, 0.28f), matCoal);
     colliders.push_back(AABB{ glm::vec3(SNOWMAN_X - 0.35f, 0.0f, SNOWMAN_Z - 0.35f), glm::vec3(SNOWMAN_X + 0.35f, 1.8f, SNOWMAN_Z + 0.35f) });
@@ -1088,6 +1145,14 @@ int main()
     glm::vec3 fireColor(1.0f, 0.5f, 0.18f);
     glm::vec3 shadeGlow(1.0f, 0.85f, 0.55f);
 
+    std::string lpName[4], lcName[4], liName[4];
+    for (int i = 0; i < 4; i++)
+    {
+        lpName[i] = "lightPos[" + std::to_string(3 + i) + "]";
+        lcName[i] = "lightColor[" + std::to_string(3 + i) + "]";
+        liName[i] = "lightIntensity[" + std::to_string(3 + i) + "]";
+    }
+
     float bobPhase = 0.0f;
     float bobAmp = 0.0f;
     float fallTime = 0.0f;
@@ -1099,7 +1164,7 @@ int main()
     while (!glfwWindowShouldClose(window))
     {
         float now = (float)glfwGetTime();
-        float dt = now - lastFrame;
+        float dt = glm::min(now - lastFrame, 0.05f);
         lastFrame = now;
         processInput(window, dt);
 
@@ -1209,6 +1274,7 @@ int main()
             + camera.right * (std::cos(bobPhase * 0.5f) * bobAmp * 0.6f);
         glm::vec3 eye = camera.position + bob;
         glm::mat4 view = glm::lookAt(eye, eye + camera.front, glm::vec3(0.0f, 1.0f, 0.0f));
+        frustum.update(projection * view);
 
         glClearColor(skyC.r, skyC.g, skyC.b, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -1281,18 +1347,13 @@ int main()
         for (int i = 0; i < 4; i++)
         {
             float phase = now * 3.0f + i * 1.57f;
-            glm::vec3 treeLightColor = glm::vec3(
+            glm::vec3 treeLightColor(
                 0.5f + 0.5f * std::sin(phase),
                 0.5f + 0.5f * std::sin(phase + 2.09f),
-                0.5f + 0.5f * std::sin(phase + 4.18f)
-            );
-            std::string posName = "lightPos[" + std::to_string(3 + i) + "]";
-            std::string colName = "lightColor[" + std::to_string(3 + i) + "]";
-            std::string intName = "lightIntensity[" + std::to_string(3 + i) + "]";
-
-            shader.setVec3(posName.c_str(), glm::vec3(2.5f + (i % 2) * 0.4f - 0.2f, 1.0f + i * 0.3f, 1.9f + (i / 2) * 0.4f - 0.2f));
-            shader.setVec3(colName.c_str(), treeLightColor);
-            shader.setFloat(intName.c_str(), 0.8f);
+                0.5f + 0.5f * std::sin(phase + 4.18f));
+            shader.setVec3(lpName[i].c_str(), glm::vec3(2.5f + (i % 2) * 0.4f - 0.2f, 1.0f + i * 0.3f, 1.9f + (i / 2) * 0.4f - 0.2f));
+            shader.setVec3(lcName[i].c_str(), treeLightColor);
+            shader.setFloat(liName[i].c_str(), 0.8f);
         }
 
         shader.setFloat("ambient", ceilingOn ? 0.15f : 0.04f);
@@ -1307,8 +1368,8 @@ int main()
         drawSurfaces(shader, southIce.vao, southIce.count, southIceL);
         drawSurfaces(shader, southFrozen.vao, southFrozen.count, southFrozenL);
         drawMountains(shader, cone, blackTex, mountainList, mtnE, capE, haze);
-        drawSurfaces(shader, cube, 36, town);
-        drawSurfaces(shader, cube, 36, townLit);
+        drawSurfaces(shader, cube, 36, town, &frustum);
+        drawSurfaces(shader, cube, 36, townLit, &frustum);
         drawSurfaces(shader, quad, 6, room);
         drawSurfaces(shader, cube, 36, furniture);
 
@@ -1343,6 +1404,19 @@ int main()
             p.model->draw(shader, placeModel(*p.model, p.pos, p.yaw, p.scale));
 
         tree.draw(shader, makeModel(glm::vec3(2.5f, 0.0f, 1.9f), 0.0f, glm::vec3(0, 1, 0), glm::vec3(0.22f)));
+
+        {
+            // 室外圣诞树：高度统一为 3.6 米；室外只有环境光，所以临时调亮，画完再恢复
+            float outScale = 3.6f / tree.size().y;
+            shader.setFloat("ambient", glm::clamp(0.3f + 0.12f * bright, 0.35f, 0.65f));
+            for (const glm::vec3& tp : xmasTrees)
+            {
+                if (glm::distance(camera.position, tp) > 110.0f) continue;
+                if (!frustum.sphere(tp + glm::vec3(0.0f, 1.8f, 0.0f), 3.0f)) continue;
+                tree.draw(shader, placeModel(tree, tp, 0.0f, outScale));
+            }
+            shader.setFloat("ambient", ceilingOn ? 0.15f : 0.04f);
+        }
         drawSurfaces(shader, cube, 36, giftBoxes);
         drawSurfaces(shader, cube, 36, glows);
 
