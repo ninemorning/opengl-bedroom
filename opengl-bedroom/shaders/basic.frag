@@ -16,6 +16,7 @@ uniform float ambient;
 uniform vec3 emissive;
 uniform float alpha;
 uniform float exposure;
+uniform float furLayer;
 
 vec3 pointLight(int i, vec3 color, vec3 n, vec3 v)
 {
@@ -30,7 +31,16 @@ vec3 pointLight(int i, vec3 color, vec3 n, vec3 v)
 
 void main()
 {
-    vec3 color = texture(tex, UV).rgb;
+    vec4 texel = texture(tex, UV);
+    vec3 color = texel.rgb;
+    if (furLayer > 0.0)
+    {
+        if (texel.a < furLayer)
+            discard;
+        color *= mix(0.55, 1.0, furLayer);
+    }
+    else if (texel.a < 0.5)
+        discard;
     vec3 n = normalize(Normal);
     vec3 v = normalize(viewPos - FragPos);
     vec3 result = ambient * color;
