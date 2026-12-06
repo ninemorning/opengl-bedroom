@@ -404,6 +404,33 @@ unsigned int loadTexture(const char* path)
     return tex;
 }
 
+unsigned int makeFrostTexture(int size)
+{
+    std::vector<unsigned char> px(size * size * 4);
+    for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+            float d1 = (u + v * 0.5f - 0.45f) / 0.07f;
+            float d2 = (u + v * 0.5f - 0.62f) / 0.025f;
+            float sheen = 0.10f * std::exp(-d1 * d1) + 0.08f * std::exp(-d2 * d2);
+            unsigned char* p = &px[(y * size + x) * 4];
+            p[0] = 205;
+            p[1] = 222;
+            p[2] = 240;
+            p[3] = (unsigned char)((0.07f + sheen) * 255.0f);
+        }
+    unsigned int tex;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    return tex;
+}
+
 unsigned int makeFurTexture(int size)
 {
     std::mt19937 rng(42);
@@ -889,8 +916,9 @@ int main()
     unsigned int ribbonGold = makeColorTexture(255, 215, 0);
     unsigned int ribbonWhite = makeColorTexture(245, 245, 245);
 
-    unsigned int curtainVelvet = makeColorTexture(45, 75, 115);
-    unsigned int curtainTrim = makeColorTexture(220, 185, 75);
+    unsigned int curtainLight = makeColorTexture(238, 231, 216);
+    unsigned int curtainShade = makeColorTexture(214, 205, 186);
+    unsigned int ironTex = makeColorTexture(38, 36, 40);
 
     unsigned int woodDoorTex = makeColorTexture(110, 65, 35);
     unsigned int brassKnobTex = makeColorTexture(200, 175, 80);
@@ -930,6 +958,7 @@ int main()
     encyclopedia.load("assets/models/furniture_hd/book_encyclopedia_set_01/book_encyclopedia_set_01.obj");
     laptop.setEmissive("classic_laptop_screen", glm::vec3(0.18f, 0.28f, 0.42f));
     unsigned int furTex = makeFurTexture(1024);
+    unsigned int frostTex = makeFrostTexture(256);
     const int FUR_LAYERS = 24;
     alarmClock.load("assets/models/furniture_hd/alarm_clock_01/alarm_clock_01.obj");
     grandClock.load("assets/models/furniture_hd/vintage_grandfather_clock_01/vintage_grandfather_clock_01.obj");
@@ -950,7 +979,7 @@ int main()
     tree.load("assets/models/christmas_tree/obj.obj");
     tree.setEmissive("Mi_161", glm::vec3(1.2f, 0.9f, 0.4f));
 
-    Model bed, nightstand, sofa, coffeeTable, ceilingLamp, desk, deskLamp, bookcase, plant;
+    Model bed, nightstand, sofa, coffeeTable, ceilingLamp, desk, deskLamp, bookcase;
     bed.load("assets/models/furniture_hd/GothicBed_01/GothicBed_01.obj");
     nightstand.load("assets/models/furniture_hd/round_wooden_table_02/round_wooden_table_02.obj");
     sofa.load("assets/models/furniture_hd/sofa_03/sofa_03.obj");
@@ -959,7 +988,6 @@ int main()
     desk.load("assets/models/furniture_hd/wooden_table_02/wooden_table_02.obj");
     deskLamp.load("assets/models/furniture_hd/industrial_pipe_lamp/industrial_pipe_lamp.obj");
     bookcase.load("assets/models/furniture_hd/vintage_cabinet_01/vintage_cabinet_01.obj");
-    plant.load("assets/models/furniture/pottedPlant.obj");
 
     const float W = ROOM_W, H = ROOM_H, D = ROOM_D;
     const float K = FURNITURE_SCALE;
@@ -979,13 +1007,12 @@ int main()
         { &chessSet, COFFEE_POS + glm::vec3(-0.15f, coffeeTop, -0.15f), 105.0f, 1.0f },
         { &gamepad, COFFEE_POS + glm::vec3(0.25f, coffeeTop, 0.35f), 65.0f, 1.0f },
         { &laptop, DESK_POS + glm::vec3(-0.15f, deskTop, -0.05f), 180.0f, 0.8f },
-        { &encyclopedia, glm::vec3(1.75f, 0.9f, -2.6f), 0.0f, 1.0f },
+        { &encyclopedia, glm::vec3(1.75f, 0.9f, -2.7f), 0.0f, 1.0f },
         { &ceilingLamp, glm::vec3(COFFEE_POS.x, H - ceilingLamp.size().y, COFFEE_POS.z), 0.0f, 1.0f },
         { &desk, DESK_POS, 0.0f, 1.0f },
         { &deskLamp, DESK_POS + glm::vec3(0.35f, deskTop, 0.12f), 200.0f, 1.3f },
         { &bookcase, glm::vec3(-W / 2 + bookcase.size().z * 0.85f / 2 + 0.01f, 0.0f, 1.86f), 90.0f, 0.85f },
-        { &armchair, ARMCHAIR_POS, 0.0f, 1.0f },
-        { &plant, glm::vec3(2.05f, 0.0f, -2.45f), 0.0f }
+        { &armchair, ARMCHAIR_POS, 0.0f, 1.0f }
     };
     const glm::mat4 clockMat = placeModel(grandClock, glm::vec3(-0.55f, 0.0f, D / 2 - grandClock.size().z / 2 - 0.01f), 180.0f, 1.0f);
     const glm::vec3 clockPivot(0.0f, 1.7319f, 0.1255f);
@@ -1301,21 +1328,8 @@ int main()
     std::vector<Surface> furniture = {
         box(glm::vec3(standPos.x, standTop + 0.05f, standPos.z), glm::vec3(0.06f, 0.1f, 0.06f), creamTex),
 
-        box(glm::vec3(winX0 / 2 + winX1 / 2, 0.875f, -2.6f), glm::vec3(3.8f, 0.05f, 0.3f), floorTex),
-        box(glm::vec3(winX0, 1.65f, -2.75f), glm::vec3(0.08f, 1.5f, 0.15f), floorTex),
-        box(glm::vec3(-0.4f, 1.65f, -2.75f), glm::vec3(0.08f, 1.5f, 0.15f), floorTex),
-        box(glm::vec3(0.5f, 1.65f, -2.75f), glm::vec3(0.08f, 1.5f, 0.15f), floorTex),
-        box(glm::vec3(1.4f, 1.65f, -2.75f), glm::vec3(0.08f, 1.5f, 0.15f), floorTex),
-        box(glm::vec3(winX1, 1.65f, -2.75f), glm::vec3(0.08f, 1.5f, 0.15f), floorTex),
-        box(glm::vec3(0.5f, winY1, -2.75f), glm::vec3(3.68f, 0.08f, 0.15f), floorTex),
+        box(glm::vec3(winX0 / 2 + winX1 / 2, 0.875f, -2.75f), glm::vec3(3.9f, 0.05f, 0.36f), floorTex),
 
-        box(glm::vec3(0.5f, 2.47f, -2.72f), glm::vec3(4.1f, 0.04f, 0.06f), curtainTrim),
-        box(glm::vec3(-1.18f, 1.55f, -2.68f), glm::vec3(0.42f, 1.7f, 0.07f), curtainVelvet),
-        box(glm::vec3(-1.38f, 1.55f, -2.68f), glm::vec3(0.12f, 1.7f, 0.08f), curtainTrim),
-        box(glm::vec3(2.18f, 1.55f, -2.68f), glm::vec3(0.42f, 1.7f, 0.07f), curtainVelvet),
-        box(glm::vec3(2.38f, 1.55f, -2.68f), glm::vec3(0.12f, 1.7f, 0.08f), curtainTrim),
-        box(glm::vec3(0.5f, 2.34f, -2.68f), glm::vec3(3.95f, 0.22f, 0.08f), curtainVelvet),
-        box(glm::vec3(0.5f, 2.22f, -2.68f), glm::vec3(3.95f, 0.05f, 0.09f), curtainTrim),
 
         box(glm::vec3(3.15f, 1.5f, -1.0f), glm::vec3(0.7f, 3.0f, 1.8f), stoneTex),
         box(glm::vec3(2.55f, 0.06f, -1.0f), glm::vec3(0.5f, 0.12f, 2.0f), stoneTex),
@@ -1363,9 +1377,58 @@ int main()
         { glm::vec3(2.64f, 0.3f, -0.9f), glm::vec2(0.2f, 0.38f), 15.9f }
     };
 
-    Surface glass{ makeModel(glm::vec3(0.5f, 1.65f, -2.75f), 90.0f, glm::vec3(1, 0, 0), glm::vec3(3.6f, 1.0f, 1.5f)), blackTex };
-    glass.emissive = glm::vec3(0.02f, 0.03f, 0.06f);
-    std::vector<Surface> glassList = { glass };
+    std::vector<Surface> glassList;
+    {
+        const float jamb = 0.06f;
+        const float paneZ = -D / 2 - 0.07f;
+        auto trim = [&](glm::vec3 c, glm::vec3 sz) { furniture.push_back(box(c, sz, woodDoorTex)); };
+
+        trim(glm::vec3(winX0 + jamb / 2, (winY0 + winY1) / 2, -D / 2 - 0.075f), glm::vec3(jamb, winY1 - winY0, 0.17f));
+        trim(glm::vec3(winX1 - jamb / 2, (winY0 + winY1) / 2, -D / 2 - 0.075f), glm::vec3(jamb, winY1 - winY0, 0.17f));
+        trim(glm::vec3((winX0 + winX1) / 2, winY1 - jamb / 2, -D / 2 - 0.075f), glm::vec3(winX1 - winX0, jamb, 0.17f));
+
+        trim(glm::vec3(winX0 - 0.06f, (winY0 + winY1) / 2 + 0.07f, -D / 2 + 0.02f), glm::vec3(0.12f, winY1 - winY0 + 0.14f, 0.04f));
+        trim(glm::vec3(winX1 + 0.06f, (winY0 + winY1) / 2 + 0.07f, -D / 2 + 0.02f), glm::vec3(0.12f, winY1 - winY0 + 0.14f, 0.04f));
+        trim(glm::vec3((winX0 + winX1) / 2, winY1 + 0.07f, -D / 2 + 0.02f), glm::vec3(winX1 - winX0 + 0.24f, 0.14f, 0.04f));
+        trim(glm::vec3((winX0 + winX1) / 2, winY1 + 0.16f, -D / 2 + 0.035f), glm::vec3(winX1 - winX0 + 0.34f, 0.04f, 0.07f));
+        trim(glm::vec3((winX0 + winX1) / 2, 0.8f, -D / 2 + 0.015f), glm::vec3(winX1 - winX0 + 0.24f, 0.1f, 0.03f));
+
+        const float ix0 = winX0 + jamb, ix1 = winX1 - jamb, iy0 = winY0, iy1 = winY1 - jamb;
+        const float rail = 0.05f;
+        trim(glm::vec3(ix0 + rail / 2, (iy0 + iy1) / 2, paneZ), glm::vec3(rail, iy1 - iy0, 0.05f));
+        trim(glm::vec3(ix1 - rail / 2, (iy0 + iy1) / 2, paneZ), glm::vec3(rail, iy1 - iy0, 0.05f));
+        trim(glm::vec3((ix0 + ix1) / 2, iy0 + rail / 2 + 0.02f, paneZ), glm::vec3(ix1 - ix0, rail + 0.04f, 0.05f));
+        trim(glm::vec3((ix0 + ix1) / 2, iy1 - rail / 2, paneZ), glm::vec3(ix1 - ix0, rail, 0.05f));
+        {
+            glm::vec3 pc((ix0 + ix1) / 2, (iy0 + iy1) / 2 + 0.02f, paneZ);
+            Surface g{ makeModel(pc, 90.0f, glm::vec3(1, 0, 0), glm::vec3(ix1 - ix0 - 2 * rail, 1.0f, iy1 - iy0 - 2 * rail - 0.04f)), frostTex };
+            g.emissive = glm::vec3(0.02f, 0.03f, 0.06f);
+            glassList.push_back(g);
+        }
+
+        const float rodY = 2.68f, rodZ = -D / 2 + 0.12f;
+        const float rodX0 = winX0 - 0.45f, rodX1 = winX1 + 0.45f;
+        furniture.push_back(box(glm::vec3((rodX0 + rodX1) / 2, rodY, rodZ), glm::vec3(rodX1 - rodX0, 0.025f, 0.025f), ironTex));
+        for (float bx : { rodX0 + 0.08f, rodX1 - 0.08f })
+            furniture.push_back(box(glm::vec3(bx, rodY, (rodZ - D / 2) / 2), glm::vec3(0.02f, 0.02f, rodZ + D / 2), ironTex));
+        for (float fx : { rodX0, rodX1 })
+            furniture.push_back(box(glm::vec3(fx, rodY, rodZ), glm::vec3(0.06f, 0.06f, 0.06f), ironTex));
+
+        const int pleats = 7;
+        const float pleatW = 0.08f, top = rodY - 0.04f, bottom = 0.93f;
+        for (int side = 0; side < 2; side++)
+        {
+            float start = side == 0 ? rodX0 + 0.08f : rodX1 - 0.08f - pleats * pleatW;
+            for (int i = 0; i < pleats; i++)
+            {
+                bool front = i % 2 == 0;
+                float x = start + (i + 0.5f) * pleatW;
+                furniture.push_back(box(glm::vec3(x, (top + bottom) / 2, rodZ + (front ? 0.02f : -0.015f)),
+                    glm::vec3(pleatW + 0.012f, top - bottom, 0.025f), front ? curtainLight : curtainShade));
+                furniture.push_back(box(glm::vec3(x, rodY, rodZ), glm::vec3(0.035f, 0.035f, 0.035f), ironTex));
+            }
+        }
+    }
 
     glm::vec3 ceilingPos(COFFEE_POS.x, 2.3f, COFFEE_POS.z);
     glm::vec3 ceilingColor(1.0f, 0.88f, 0.7f);
@@ -1665,7 +1728,7 @@ int main()
         {
             float f = (float)i / FUR_LAYERS;
             shader.setFloat("furLayer", 0.02f + 0.98f * f);
-            shader.setMat4("model", makeModel(glm::vec3(1.05f, 0.003f + f * 0.035f, -1.0f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(2.2f, 1.0f, 3.0f)));
+            shader.setMat4("model", makeModel(glm::vec3(0.725f, 0.003f + f * 0.035f, -0.85f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(3.05f, 1.0f, 3.2f)));
             glDrawArrays(GL_TRIANGLES, 0, 6);
         }
         shader.setFloat("furLayer", 0.0f);
@@ -1765,8 +1828,10 @@ int main()
 
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         shader.use();
-        shader.setFloat("alpha", 0.35f);
+        shader.setFloat("alpha", 1.0f);
+        shader.setFloat("glassMode", 1.0f);
         drawSurfaces(shader, quad, 6, glassList);
+        shader.setFloat("glassMode", 0.0f);
 
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);

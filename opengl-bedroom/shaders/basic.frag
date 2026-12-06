@@ -17,6 +17,7 @@ uniform vec3 emissive;
 uniform float alpha;
 uniform float exposure;
 uniform float furLayer;
+uniform float glassMode;
 
 vec3 pointLight(int i, vec3 color, vec3 n, vec3 v)
 {
@@ -39,7 +40,7 @@ void main()
             discard;
         color *= mix(0.55, 1.0, furLayer);
     }
-    else if (texel.a < 0.5)
+    else if (glassMode < 0.5 && texel.a < 0.5)
         discard;
     vec3 n = normalize(Normal);
     vec3 v = normalize(viewPos - FragPos);
@@ -48,5 +49,5 @@ void main()
         result += pointLight(i, color, n, v);
     result += emissive;
     vec3 mapped = vec3(1.0) - exp(-result * exposure);
-    FragColor = vec4(mapped, alpha);
+    FragColor = vec4(mapped, glassMode > 0.5 ? texel.a * alpha : alpha);
 }
