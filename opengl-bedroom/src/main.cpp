@@ -28,8 +28,10 @@ const float DOOR_X1 = -1.15f;
 const float DOOR_H = 2.1f;
 const float DOOR_Z = 2.72f;
 const float PLAYER_R = 0.15f;
-const float SNOWMAN_X = -0.2f;
-const float SNOWMAN_Z = 4.4f;
+const float SNOWMAN_X = 0.5f;
+const float SNOWMAN_Z = -5.5f;
+const glm::vec3 BENCH_POS(2.8f, 0.0f, -5.8f);
+const glm::vec3 ARMCHAIR_POS(1.75f, 0.0f, 0.55f);
 const int STAR_COUNT = 1500;
 const float WALK_SPEED = 2.5f;
 const float RUN_SPEED = 6.0f;
@@ -53,6 +55,8 @@ bool onSofa = false;
 bool doorOpen = false;
 float doorAngle = 0.0f;
 bool snowmanHugged = false;
+bool onBench = false;
+bool onArmchair = false;
 
 int weather = 0;
 bool w1WasDown = false;
@@ -269,13 +273,39 @@ void processInput(GLFWwindow* window, float dt)
         glm::vec3 sofaPos(0.5f, 1.0f, -2.2f);
         glm::vec3 snowmanPos(SNOWMAN_X, 1.0f, SNOWMAN_Z);
         glm::vec3 deskLampPos(0.95f, 1.5f, 1.35f);
+        float distBench = glm::distance(camera.position, BENCH_POS + glm::vec3(0.0f, 1.0f, 0.0f));
+        float distArmchair = glm::distance(camera.position, ARMCHAIR_POS + glm::vec3(0.0f, 1.0f, 0.0f));
 
         float distBed = glm::distance(camera.position, bedPos);
         float distSofa = glm::distance(camera.position, sofaPos);
         float distSnowman = glm::distance(camera.position, snowmanPos);
         float distLamp = glm::distance(camera.position, deskLampPos);
 
-        if (distLamp < 2.0f)
+        if (onBench || (!inBed && !onSofa && !onArmchair && distBench < 2.0f))
+        {
+            onBench = !onBench;
+            if (onBench)
+            {
+                camera.position = BENCH_POS + glm::vec3(0.0f, 1.1f, -0.05f);
+                camera.yaw = -90.0f;
+                camera.pitch = 0.0f;
+                camera.look(0.0f, 0.0f);
+            }
+            else camera.position = BENCH_POS + glm::vec3(0.0f, 1.6f, -0.9f);
+        }
+        else if (onArmchair || (!inBed && !onSofa && distArmchair < 1.3f))
+        {
+            onArmchair = !onArmchair;
+            if (onArmchair)
+            {
+                camera.position = ARMCHAIR_POS + glm::vec3(-0.03f, 1.1f, -0.05f);
+                camera.yaw = -56.0f;
+                camera.pitch = -5.0f;
+                camera.look(0.0f, 0.0f);
+            }
+            else camera.position = glm::vec3(1.1f, 1.6f, 0.5f);
+        }
+        else if (distLamp < 2.0f)
         {
             lampOn = !lampOn;
         }
@@ -303,7 +333,7 @@ void processInput(GLFWwindow* window, float dt)
         }
     }
 
-    if (inBed || onSofa)
+    if (inBed || onSofa || onBench || onArmchair)
     {
         moving = false;
         running = false;
@@ -876,7 +906,13 @@ int main()
 
     Model tree;
     Model streetLamp, sconce, ukulele, frame, wreath, alarmClock, grandClock, ironGate;
-    Model hourHand, minuteHand, chessSet, gamepad, laptop, encyclopedia;
+    Model hourHand, minuteHand, chessSet, gamepad, laptop, encyclopedia, armchair, bench;
+    armchair.load("assets/models/furniture_hd/modern_arm_chair_01/modern_arm_chair_01.obj");
+    bench.load("assets/models/furniture_hd/modular_street_seating/modular_street_seating.obj");
+    const glm::mat4 benchMat = placeModel(bench, BENCH_POS, 180.0f, 1.0f);
+    colliders.push_back(AABB{ BENCH_POS - glm::vec3(1.25f, 0.0f, 0.38f), BENCH_POS + glm::vec3(1.25f, 0.9f, 0.38f) });
+    colliders.push_back(AABB{ ARMCHAIR_POS - glm::vec3(0.4f, 0.0f, 0.4f), ARMCHAIR_POS + glm::vec3(0.4f, 1.0f, 0.4f) });
+    colliders.push_back(AABB{ glm::vec3(-ROOM_W / 2, 0.0f, 1.0f), glm::vec3(-ROOM_W / 2 + 0.6f, 2.0f, ROOM_D / 2) });
     hourHand.load("assets/models/furniture_hd/vintage_grandfather_clock_01/hour_hand.obj");
     minuteHand.load("assets/models/furniture_hd/vintage_grandfather_clock_01/minute_hand.obj");
     chessSet.load("assets/models/furniture_hd/chess_set/chess_set.obj");
@@ -913,8 +949,8 @@ int main()
     ceilingLamp.load("assets/models/furniture_hd/Chandelier_01/Chandelier_01.obj");
     desk.load("assets/models/furniture_hd/wooden_table_02/wooden_table_02.obj");
     chair.load("assets/models/furniture/chairDesk.obj");
-    deskLamp.load("assets/models/furniture/lampSquareTable.obj");
-    bookcase.load("assets/models/furniture/bookcaseClosedWide.obj");
+    deskLamp.load("assets/models/furniture_hd/industrial_pipe_lamp/industrial_pipe_lamp.obj");
+    bookcase.load("assets/models/furniture_hd/vintage_cabinet_01/vintage_cabinet_01.obj");
     plant.load("assets/models/furniture/pottedPlant.obj");
 
     const float W = ROOM_W, H = ROOM_H, D = ROOM_D;
@@ -939,8 +975,9 @@ int main()
         { &ceilingLamp, glm::vec3(0.5f, H - ceilingLamp.size().y, -0.6f), 0.0f, 1.0f },
         { &desk, glm::vec3(0.6f, 0.0f, 1.5f), 0.0f, 1.0f },
         { &chair, glm::vec3(0.6f, 0.0f, 2.1f), 0.0f },
-        { &deskLamp, glm::vec3(0.95f, deskTop, 1.35f), 0.0f },
-        { &bookcase, glm::vec3(-3.25f, 0.0f, 2.0f), -90.0f },
+        { &deskLamp, glm::vec3(0.95f, deskTop, 1.35f), 0.0f, 1.3f },
+        { &bookcase, glm::vec3(-W / 2 + bookcase.size().z * 0.85f / 2 + 0.01f, 0.0f, 1.86f), 90.0f, 0.85f },
+        { &armchair, ARMCHAIR_POS, 146.0f, 1.0f },
         { &plant, glm::vec3(2.05f, 0.0f, -2.4f), 0.0f }
     };
     const glm::mat4 clockMat = placeModel(grandClock, glm::vec3(-0.55f, 0.0f, D / 2 - grandClock.size().z / 2 - 0.01f), 180.0f, 1.0f);
@@ -1142,9 +1179,9 @@ int main()
     addTown(glm::vec3(SNOWMAN_X, 0.35f, SNOWMAN_Z), glm::vec3(0.6f, 0.6f, 0.6f), matSnow);
     addTown(glm::vec3(SNOWMAN_X, 0.85f, SNOWMAN_Z), glm::vec3(0.45f, 0.45f, 0.45f), matSnow);
     addTown(glm::vec3(SNOWMAN_X, 1.25f, SNOWMAN_Z), glm::vec3(0.32f, 0.32f, 0.32f), matSnow);
-    addTown(glm::vec3(SNOWMAN_X - 0.17f, 1.30f, SNOWMAN_Z - 0.08f), glm::vec3(0.05f, 0.05f, 0.05f), matCoal);
-    addTown(glm::vec3(SNOWMAN_X - 0.17f, 1.30f, SNOWMAN_Z + 0.08f), glm::vec3(0.05f, 0.05f, 0.05f), matCoal);
-    addTown(glm::vec3(SNOWMAN_X - 0.22f, 1.25f, SNOWMAN_Z), glm::vec3(0.15f, 0.06f, 0.06f), matCarrot);
+    addTown(glm::vec3(SNOWMAN_X - 0.08f, 1.30f, SNOWMAN_Z + 0.17f), glm::vec3(0.05f, 0.05f, 0.05f), matCoal);
+    addTown(glm::vec3(SNOWMAN_X + 0.08f, 1.30f, SNOWMAN_Z + 0.17f), glm::vec3(0.05f, 0.05f, 0.05f), matCoal);
+    addTown(glm::vec3(SNOWMAN_X, 1.25f, SNOWMAN_Z + 0.22f), glm::vec3(0.06f, 0.06f, 0.15f), matCarrot);
     addTown(glm::vec3(SNOWMAN_X, 1.08f, SNOWMAN_Z), glm::vec3(0.48f, 0.1f, 0.48f), matScarf);
     addTown(glm::vec3(SNOWMAN_X, 1.50f, SNOWMAN_Z), glm::vec3(0.28f, 0.25f, 0.28f), matCoal);
     colliders.push_back(AABB{ glm::vec3(SNOWMAN_X - 0.35f, 0.0f, SNOWMAN_Z - 0.35f), glm::vec3(SNOWMAN_X + 0.35f, 1.8f, SNOWMAN_Z + 0.35f) });
@@ -1247,8 +1284,8 @@ int main()
         float sd = sconce.size().z / 2 + 0.005f;
         outSconces.push_back(placeModel(sconce, glm::vec3(dx0 - 0.32f, 1.6f, OZ + sd), 0.0f, 1.0f));
         outSconces.push_back(placeModel(sconce, glm::vec3(dx1 + 0.32f, 1.6f, OZ + sd), 0.0f, 1.0f));
-        inSconces.push_back(placeModel(sconce, glm::vec3(-ROOM_W / 2 + sd, 1.65f, -0.95f), 90.0f, 1.0f));
-        inSconces.push_back(placeModel(sconce, glm::vec3(-ROOM_W / 2 + sd, 1.65f, 0.95f), 90.0f, 1.0f));
+        inSconces.push_back(placeModel(sconce, glm::vec3(-ROOM_W / 2 + sd, 1.65f, -0.85f), 90.0f, 1.0f));
+        inSconces.push_back(placeModel(sconce, glm::vec3(-ROOM_W / 2 + sd, 1.65f, 0.85f), 90.0f, 1.0f));
     }
 
     for (int i = -9; i <= 9; i++)
@@ -1395,7 +1432,7 @@ int main()
         float flicker = 0.35f * std::sin(now * 7.3f) + 0.2f * std::sin(now * 13.1f + 1.3f) + 0.1f * std::sin(now * 23.7f);
         flicker *= 0.7f + 0.3f * fireLevel;
         glows[0].emissive = fireColor * (2.0f + 0.5f * flicker) * (0.5f + 0.5f * fireLevel);
-        deskLamp.setEmissive("lamp", lampOn ? shadeGlow : glm::vec3(0.0f));
+        deskLamp.setEmissive("industrial_pipe_lamp_glass", lampOn ? shadeGlow * 1.5f : glm::vec3(0.0f));
         ceilingLamp.setEmissive("lamps_classic_chandelier_1", ceilingOn ? shadeGlow * 1.6f : glm::vec3(0.0f));
 
         glm::vec3 skyC, groundE, mtnE;
@@ -1621,7 +1658,7 @@ int main()
         {
             float f = (float)i / FUR_LAYERS;
             shader.setFloat("furLayer", 0.02f + 0.98f * f);
-            shader.setMat4("model", makeModel(glm::vec3(0.5f, 0.003f + f * 0.035f, -0.75f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(2.6f, 1.0f, 2.0f)));
+            shader.setMat4("model", makeModel(glm::vec3(0.5f, 0.003f + f * 0.035f, -0.75f), 0.0f, glm::vec3(1, 0, 0), glm::vec3(3.2f, 1.0f, 2.0f)));
             glDrawArrays(GL_TRIANGLES, 0, 6);
         }
         shader.setFloat("furLayer", 0.0f);
@@ -1642,6 +1679,7 @@ int main()
                 streetLamp.draw(shader, placeModel(streetLamp, lp, 0.0f, 1.0f));
             }
             ironGate.draw(shader, gateMat);
+            bench.draw(shader, benchMat);
             sconce.setEmissive("industrial_wall_sconce_bulb", glm::vec3(1.8f, 1.2f, 0.5f));
             for (const glm::mat4& m : outSconces)
                 sconce.draw(shader, m);

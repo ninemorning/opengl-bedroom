@@ -1,0 +1,26 @@
+# Blender 5.3.0 MTL File: 'industrial_pipe_lamp_1k.blend'
+# www.blender.org
+
+newmtl industrial_pipe_lamp
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ni 1.500000
+d 1.000000
+illum 2
+map_Kd industrial_pipe_lamp_diff_1k.jpg
+map_Ns industrial_pipe_lamp_rough_1k.exr
+map_refl industrial_pipe_lamp_metal_1k.exr
+map_Ke industrial_pipe_lamp_emission_1k.png
+map_Bump -bm 1.000000 industrial_pipe_lamp_nor_gl_1k.exr
+
+newmtl industrial_pipe_lamp_glass
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ni 1.450000
+d 0.200000
+illum 9
+map_Kd industrial_pipe_lamp_diff_1k.jpg
+map_Ns industrial_pipe_lamp_rough_1k.exr
+map_refl industrial_pipe_lamp_metal_1k.exr
+map_Ke industrial_pipe_lamp_emission_1k.png
+map_Bump -bm 1.000000 industrial_pipe_lamp_nor_gl_1k.exr

@@ -1,0 +1,37 @@
+# Blender 5.3.0 MTL File: 'modular_street_seating_1k.blend'
+# www.blender.org
+
+newmtl modular_street_seating_armrests
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 2
+map_Kd modular_street_seating_armrests_diff_1k.jpg
+map_Ns modular_street_seating_armrests_rough_1k.png
+map_refl modular_street_seating_armrests_metal_1k.png
+map_Bump -bm 1.000000 modular_street_seating_armrests_nor_gl_1k.png
+
+newmtl modular_street_seating_supports
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 2
+map_Kd modular_street_seating_supports_diff_1k.jpg
+map_Ns modular_street_seating_supports_rough_1k.png
+map_refl modular_street_seating_supports_metal_1k.png
+map_Bump -bm 1.000000 modular_street_seating_supports_nor_gl_1k.png
+
+newmtl modular_street_seating_timber
+Ka 1.000000 1.000000 1.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 2
+map_Kd modular_street_seating_timber_diff_1k.jpg
+map_Ns modular_street_seating_timber_rough_1k.png
+map_Bump -bm 1.000000 modular_street_seating_timber_nor_gl_1k.png
