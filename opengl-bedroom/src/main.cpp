@@ -163,12 +163,13 @@ const float BRIDGE_X = 5.0f;
 std::vector<Mountain> mountainList;
 
 std::vector<AABB> colliders = {
-    { glm::vec3(-ROOM_W / 2, 0, -ROOM_D / 2), glm::vec3(-ROOM_W / 2 + 0.2f, ROOM_H, ROOM_D / 2) },
-    { glm::vec3(ROOM_W / 2 - 0.2f, 0, -ROOM_D / 2), glm::vec3(ROOM_W / 2, ROOM_H, ROOM_D / 2) },
-    { glm::vec3(-ROOM_W / 2, 0, -ROOM_D / 2), glm::vec3(ROOM_W / 2, ROOM_H, -ROOM_D / 2 + 0.2f) },
-    { glm::vec3(-ROOM_W / 2, 0, ROOM_D / 2 - 0.2f), glm::vec3(DOOR_X0, ROOM_H, ROOM_D / 2) },
-    { glm::vec3(DOOR_X1, 0, ROOM_D / 2 - 0.2f), glm::vec3(ROOM_W / 2, ROOM_H, ROOM_D / 2) },
-    { glm::vec3(-3.2f, 0, -2.3f), glm::vec3(-2.0f, 2.0f, -1.1f) },
+    { glm::vec3(-ROOM_W / 2 - 0.3f, 0, -ROOM_D / 2 - 0.3f), glm::vec3(-ROOM_W / 2 + 0.2f, ROOM_H, ROOM_D / 2 + 0.3f) },
+    { glm::vec3(ROOM_W / 2 - 0.2f, 0, -ROOM_D / 2 - 0.3f), glm::vec3(ROOM_W / 2 + 0.3f, ROOM_H, ROOM_D / 2 + 0.3f) },
+    { glm::vec3(-ROOM_W / 2 - 0.3f, 0, -ROOM_D / 2 - 0.3f), glm::vec3(ROOM_W / 2 + 0.3f, ROOM_H, -ROOM_D / 2 + 0.2f) },
+    { glm::vec3(-ROOM_W / 2 - 0.3f, 0, ROOM_D / 2 - 0.2f), glm::vec3(DOOR_X0, ROOM_H, ROOM_D / 2 + 0.3f) },
+    { glm::vec3(DOOR_X1, 0, ROOM_D / 2 - 0.2f), glm::vec3(ROOM_W / 2 + 0.3f, ROOM_H, ROOM_D / 2 + 0.3f) },
+    { glm::vec3(3.65f, 0, -1.45f), glm::vec3(4.3f, 6.0f, -0.55f) },
+    { glm::vec3(-3.25f, 0, -2.6f), glm::vec3(-1.95f, 2.0f, -0.85f) },
     { glm::vec3(-0.2f, 0, -2.5f), glm::vec3(1.2f, 1.5f, -1.5f) },
     { glm::vec3(0.0f, 0, 1.0f), glm::vec3(1.2f, 1.5f, 2.0f) },
     { glm::vec3(2.3f, 0, -1.8f), glm::vec3(3.5f, 3.0f, -0.2f) }
@@ -281,7 +282,7 @@ void processInput(GLFWwindow* window, float dt)
         {
             inBed = !inBed;
             onSofa = false;
-            if (inBed) camera.position = glm::vec3(-2.6f, 1.25f, -1.71f);
+            if (inBed) camera.position = glm::vec3(-2.6f, 1.0f, -1.9f);
             else camera.position = glm::vec3(-1.5f, 1.6f, -1.0f);
         }
         else if (distSofa < 2.2f)
@@ -838,16 +839,25 @@ int main()
     Mat matScarf = mkMat(210, 40, 40);
 
     Model tree;
+    Model streetLamp, sconce, ukulele;
+    streetLamp.load("assets/models/furniture_hd/street_lamp_01/street_lamp_01.obj");
+    sconce.load("assets/models/furniture_hd/industrial_wall_sconce/industrial_wall_sconce.obj");
+    ukulele.load("assets/models/furniture_hd/Ukulele_01/Ukulele_01.obj");
+    streetLamp.setEmissive("street_lamp_01_glass", glm::vec3(2.0f, 1.5f, 0.7f));
+    streetLamp.setEmissive("street_lamp_01_bulb", glm::vec3(2.4f, 1.8f, 0.9f));
+    std::vector<glm::vec3> streetLamps;
+    std::vector<glm::mat4> outSconces;
+    std::vector<glm::mat4> inSconces;
     tree.load("assets/models/christmas_tree/obj.obj");
     tree.setEmissive("Mi_161", glm::vec3(1.2f, 0.9f, 0.4f));
 
     Model bed, nightstand, sofa, rug, coffeeTable, ceilingLamp, desk, chair, deskLamp, books, bookcase, plant;
-    bed.load("assets/models/furniture/bedDouble.obj");
+    bed.load("assets/models/furniture_hd/GothicBed_01/GothicBed_01.obj");
     nightstand.load("assets/models/furniture/cabinetBedDrawerTable.obj");
     sofa.load("assets/models/furniture/loungeSofa.obj");
     rug.load("assets/models/furniture/rugRectangle.obj");
     coffeeTable.load("assets/models/furniture/tableCoffee.obj");
-    ceilingLamp.load("assets/models/furniture/lampSquareCeiling.obj");
+    ceilingLamp.load("assets/models/furniture_hd/Chandelier_01/Chandelier_01.obj");
     desk.load("assets/models/furniture/desk.obj");
     chair.load("assets/models/furniture/chairDesk.obj");
     deskLamp.load("assets/models/furniture/lampSquareTable.obj");
@@ -857,19 +867,19 @@ int main()
 
     const float W = ROOM_W, H = ROOM_H, D = ROOM_D;
     const float K = FURNITURE_SCALE;
-    const float lampScale = 3.0f;
     const float rugTop = rug.size().y * K;
     const float deskTop = desk.size().y * K;
     const float standTop = nightstand.size().y * K;
     const glm::vec3 standPos(-1.44f, 0.0f, -2.52f);
 
     std::vector<Prop> props = {
-        { &bed, glm::vec3(-2.6f, 0.0f, -1.71f), 180.0f },
+        { &bed, glm::vec3(-2.6f, 0.0f, -1.71f), 0.0f, 1.0f },
         { &nightstand, standPos, 180.0f },
         { &sofa, glm::vec3(0.5f, 0.0f, -2.0f), 180.0f },
         { &rug, glm::vec3(0.5f, 0.0f, -0.6f), 0.0f },
         { &coffeeTable, glm::vec3(0.5f, rugTop, -0.6f), 0.0f },
-        { &ceilingLamp, glm::vec3(0.5f, H - ceilingLamp.size().y * lampScale, -0.6f), 0.0f, lampScale },
+        { &ceilingLamp, glm::vec3(0.5f, H - ceilingLamp.size().y, -0.6f), 0.0f, 1.0f },
+        { &ukulele, glm::vec3(-0.5f, 1.25f, ROOM_D / 2 - ukulele.size().z / 2 - 0.005f), 180.0f, 1.0f },
         { &desk, glm::vec3(0.6f, 0.0f, 1.5f), 180.0f },
         { &chair, glm::vec3(0.6f, 0.0f, 2.1f), 0.0f },
         { &deskLamp, glm::vec3(1.1f, deskTop, 1.35f), 0.0f },
@@ -991,9 +1001,8 @@ int main()
     {
         float lx = -28.0f + i * 8.0f;
         float lz = (i % 2 == 0) ? 4.2f : 9.8f;
-        addTown(glm::vec3(lx, 1.4f, lz), glm::vec3(0.1f, 2.8f, 0.1f), matPole);
-        addLit(glm::vec3(lx, 2.9f, lz), glm::vec3(0.35f, 0.3f, 0.35f), glm::vec3(2.0f, 1.5f, 0.7f));
-        colliders.push_back(AABB{ glm::vec3(lx - 0.1f, 0.0f, lz - 0.1f), glm::vec3(lx + 0.1f, 3.0f, lz + 0.1f) });
+        streetLamps.push_back(glm::vec3(lx, 0.0f, lz));
+        colliders.push_back(AABB{ glm::vec3(lx - 0.15f, 0.0f, lz - 0.15f), glm::vec3(lx + 0.15f, 3.8f, lz + 0.15f) });
     }
 
     // 室外所有的树都用和屋里一样的圣诞树模型，这里只记录位置并加碰撞，绘制在主循环里
@@ -1062,6 +1071,108 @@ int main()
     addTown(glm::vec3(SNOWMAN_X, 1.08f, SNOWMAN_Z), glm::vec3(0.48f, 0.1f, 0.48f), matScarf);
     addTown(glm::vec3(SNOWMAN_X, 1.50f, SNOWMAN_Z), glm::vec3(0.28f, 0.25f, 0.28f), matCoal);
     colliders.push_back(AABB{ glm::vec3(SNOWMAN_X - 0.35f, 0.0f, SNOWMAN_Z - 0.35f), glm::vec3(SNOWMAN_X + 0.35f, 1.8f, SNOWMAN_Z + 0.35f) });
+
+    std::vector<Surface> cabinOut;
+    {
+        const float OX = ROOM_W / 2 + 0.15f;
+        const float OZ = ROOM_D / 2 + 0.15f;
+        const float T = 0.13f;
+        const float pitch = glm::radians(35.0f);
+        const float slope = std::tan(pitch);
+        const float eaveY = ROOM_H + 0.05f;
+        const float ridgeY = eaveY + OZ * slope;
+
+        auto outWall = [&](glm::vec3 c, glm::vec3 sz, unsigned int tex)
+            {
+                Surface sf = box(c, sz, tex);
+                sf.uvScale = glm::vec2(glm::max(sz.x, sz.z), sz.y) * WALL_TILE;
+                cabinOut.push_back(sf);
+            };
+        auto addTownM = [&](const glm::mat4& m, const Mat& mt)
+            {
+                Surface sf{ m, mt.tex };
+                sf.emissive = mt.color * 0.22f;
+                town.push_back(sf);
+                townBase.push_back(sf.emissive);
+            };
+        auto slab = [&](glm::vec3 c, float angle, glm::vec3 size)
+            {
+                glm::mat4 m(1.0f);
+                m = glm::translate(m, c);
+                m = glm::rotate(m, angle, glm::vec3(1, 0, 0));
+                return glm::scale(m, size);
+            };
+
+        float wx = OX - T / 2;
+        float wz = OZ - T / 2;
+        outWall(glm::vec3(-wx, ROOM_H / 2, 0.0f), glm::vec3(T, ROOM_H, OZ * 2), wallTex);
+        outWall(glm::vec3(wx, ROOM_H / 2, 0.0f), glm::vec3(T, ROOM_H, OZ * 2), wallTex);
+
+        const float hx0 = winX0 - 0.02f, hx1 = winX1 + 0.02f, hy0 = winY0 - 0.02f, hy1 = winY1 + 0.02f;
+        outWall(glm::vec3((-OX + hx0) / 2, ROOM_H / 2, -wz), glm::vec3(hx0 + OX, ROOM_H, T), wallTex);
+        outWall(glm::vec3((hx1 + OX) / 2, ROOM_H / 2, -wz), glm::vec3(OX - hx1, ROOM_H, T), wallTex);
+        outWall(glm::vec3((hx0 + hx1) / 2, hy0 / 2, -wz), glm::vec3(hx1 - hx0, hy0, T), wallTex);
+        outWall(glm::vec3((hx0 + hx1) / 2, (hy1 + ROOM_H) / 2, -wz), glm::vec3(hx1 - hx0, ROOM_H - hy1, T), wallTex);
+
+        const float dx0 = DOOR_X0 - 0.02f, dx1 = DOOR_X1 + 0.02f, dy1 = DOOR_H + 0.02f;
+        outWall(glm::vec3((-OX + dx0) / 2, ROOM_H / 2, wz), glm::vec3(dx0 + OX, ROOM_H, T), wallTex);
+        outWall(glm::vec3((dx1 + OX) / 2, ROOM_H / 2, wz), glm::vec3(OX - dx1, ROOM_H, T), wallTex);
+        outWall(glm::vec3((dx0 + dx1) / 2, (dy1 + ROOM_H) / 2, wz), glm::vec3(dx1 - dx0, ROOM_H - dy1, T), wallTex);
+
+        for (float y0 = ROOM_H; ; y0 += 0.18f)
+        {
+            float y1 = y0 + 0.18f;
+            float halfZ = OZ - (y1 - eaveY) / slope;
+            if (halfZ < 0.08f) break;
+            outWall(glm::vec3(-wx, (y0 + y1) / 2, 0.0f), glm::vec3(T, 0.18f, halfZ * 2), wallTex);
+            outWall(glm::vec3(wx, (y0 + y1) / 2, 0.0f), glm::vec3(T, 0.18f, halfZ * 2), wallTex);
+        }
+
+        outWall(glm::vec3(-OX - 0.03f, 0.2f, 0.0f), glm::vec3(0.06f, 0.4f, OZ * 2), stoneTex);
+        outWall(glm::vec3(OX + 0.03f, 0.2f, 0.0f), glm::vec3(0.06f, 0.4f, OZ * 2), stoneTex);
+        outWall(glm::vec3(0.0f, 0.2f, -OZ - 0.03f), glm::vec3(OX * 2, 0.4f, 0.06f), stoneTex);
+        outWall(glm::vec3((-OX + dx0 - 0.12f) / 2, 0.2f, OZ + 0.03f), glm::vec3(dx0 - 0.12f + OX, 0.4f, 0.06f), stoneTex);
+        outWall(glm::vec3((dx1 + 0.12f + OX) / 2, 0.2f, OZ + 0.03f), glm::vec3(OX - dx1 - 0.12f, 0.4f, 0.06f), stoneTex);
+
+        for (int sx = -1; sx <= 1; sx += 2)
+            for (int sz = -1; sz <= 1; sz += 2)
+                addTown(glm::vec3(sx * OX, (ROOM_H + 0.1f) / 2, sz * OZ), glm::vec3(0.26f, ROOM_H + 0.1f, 0.26f), matTrunk);
+
+        addTown(glm::vec3(dx0 - 0.06f, dy1 / 2, OZ + 0.02f), glm::vec3(0.12f, dy1, 0.06f), matDoor);
+        addTown(glm::vec3(dx1 + 0.06f, dy1 / 2, OZ + 0.02f), glm::vec3(0.12f, dy1, 0.06f), matDoor);
+        addTown(glm::vec3((dx0 + dx1) / 2, dy1 + 0.06f, OZ + 0.02f), glm::vec3(dx1 - dx0 + 0.24f, 0.12f, 0.06f), matDoor);
+
+        addTown(glm::vec3(hx0 - 0.05f, (hy0 + hy1) / 2, -OZ - 0.02f), glm::vec3(0.1f, hy1 - hy0 + 0.2f, 0.06f), matDoor);
+        addTown(glm::vec3(hx1 + 0.05f, (hy0 + hy1) / 2, -OZ - 0.02f), glm::vec3(0.1f, hy1 - hy0 + 0.2f, 0.06f), matDoor);
+        addTown(glm::vec3((hx0 + hx1) / 2, hy1 + 0.05f, -OZ - 0.02f), glm::vec3(hx1 - hx0 + 0.2f, 0.1f, 0.06f), matDoor);
+        addTown(glm::vec3((hx0 + hx1) / 2, hy0 - 0.04f, -OZ - 0.1f), glm::vec3(hx1 - hx0 + 0.3f, 0.08f, 0.22f), matDoor);
+        addTown(glm::vec3((hx0 + hx1) / 2, hy0 + 0.02f, -OZ - 0.1f), glm::vec3(hx1 - hx0 + 0.2f, 0.05f, 0.2f), matSnow);
+
+        const float overX = OX + 0.35f;
+        const float overZ = OZ + 0.45f;
+        const float thick = 0.14f;
+        const float slopeLen = overZ / std::cos(pitch);
+        for (int side = -1; side <= 1; side += 2)
+        {
+            glm::vec3 base(0.0f, eaveY + (OZ - overZ / 2) * slope, side * overZ / 2);
+            glm::vec3 n(0.0f, std::cos(pitch), side * std::sin(pitch));
+            addTownM(slab(base + n * (thick / 2), side * pitch, glm::vec3(overX * 2, thick, slopeLen)), matRoof);
+            addTownM(slab(base + n * (thick + 0.05f), side * pitch, glm::vec3(overX * 2 - 0.1f, 0.1f, slopeLen - 0.08f)), matSnow);
+        }
+        addTown(glm::vec3(0.0f, ridgeY + 0.27f, 0.0f), glm::vec3(overX * 2 + 0.04f, 0.14f, 0.3f), matSnow);
+
+        const glm::vec3 chim(OX + 0.29f, 0.0f, -1.0f);
+        const float chimTop = ridgeY + 0.7f;
+        outWall(glm::vec3(chim.x, chimTop / 2, chim.z), glm::vec3(0.6f, chimTop, 0.8f), stoneTex);
+        addTown(glm::vec3(chim.x, chimTop + 0.05f, chim.z), glm::vec3(0.72f, 0.1f, 0.92f), matBrick);
+        addTown(glm::vec3(chim.x, chimTop + 0.14f, chim.z), glm::vec3(0.66f, 0.08f, 0.86f), matSnow);
+
+        float sd = sconce.size().z / 2 + 0.005f;
+        outSconces.push_back(placeModel(sconce, glm::vec3(dx0 - 0.32f, 1.6f, OZ + sd), 0.0f, 1.0f));
+        outSconces.push_back(placeModel(sconce, glm::vec3(dx1 + 0.32f, 1.6f, OZ + sd), 0.0f, 1.0f));
+        inSconces.push_back(placeModel(sconce, glm::vec3(-ROOM_W / 2 + sd, 1.65f, -0.95f), 90.0f, 1.0f));
+        inSconces.push_back(placeModel(sconce, glm::vec3(-ROOM_W / 2 + sd, 1.65f, 0.95f), 90.0f, 1.0f));
+    }
 
     for (int i = -9; i <= 9; i++)
         addLit(glm::vec3(i * 4.0f, 0.012f, 7.0f), glm::vec3(1.5f, 0.01f, 0.12f), glm::vec3(0.5f, 0.45f, 0.25f));
@@ -1210,7 +1321,7 @@ int main()
         flicker *= 0.7f + 0.3f * fireLevel;
         glows[0].emissive = fireColor * (2.0f + 0.5f * flicker) * (0.5f + 0.5f * fireLevel);
         deskLamp.setEmissive("lamp", lampOn ? shadeGlow : glm::vec3(0.0f));
-        ceilingLamp.setEmissive("lamp", ceilingOn ? shadeGlow : glm::vec3(0.0f));
+        ceilingLamp.setEmissive("lamps_classic_chandelier_1", ceilingOn ? shadeGlow * 1.6f : glm::vec3(0.0f));
 
         glm::vec3 skyC, groundE, mtnE;
         float bright;
@@ -1370,6 +1481,9 @@ int main()
         drawMountains(shader, cone, blackTex, mountainList, mtnE, capE, haze);
         drawSurfaces(shader, cube, 36, town, &frustum);
         drawSurfaces(shader, cube, 36, townLit, &frustum);
+        shader.setFloat("ambient", glm::clamp(0.3f + 0.12f * bright, 0.35f, 0.65f));
+        drawSurfaces(shader, cube, 36, cabinOut);
+        shader.setFloat("ambient", ceilingOn ? 0.15f : 0.04f);
         drawSurfaces(shader, quad, 6, room);
         drawSurfaces(shader, cube, 36, furniture);
 
@@ -1405,10 +1519,22 @@ int main()
 
         tree.draw(shader, makeModel(glm::vec3(2.5f, 0.0f, 1.9f), 0.0f, glm::vec3(0, 1, 0), glm::vec3(0.22f)));
 
+        sconce.setEmissive("industrial_wall_sconce_bulb", ceilingOn ? shadeGlow * 1.4f : glm::vec3(0.0f));
+        for (const glm::mat4& m : inSconces)
+            sconce.draw(shader, m);
+
         {
             // 室外圣诞树：高度统一为 3.6 米；室外只有环境光，所以临时调亮，画完再恢复
             float outScale = 3.6f / tree.size().y;
             shader.setFloat("ambient", glm::clamp(0.3f + 0.12f * bright, 0.35f, 0.65f));
+            for (const glm::vec3& lp : streetLamps)
+            {
+                if (!frustum.sphere(lp + glm::vec3(0.0f, 1.9f, 0.0f), 2.2f)) continue;
+                streetLamp.draw(shader, placeModel(streetLamp, lp, 0.0f, 1.0f));
+            }
+            sconce.setEmissive("industrial_wall_sconce_bulb", glm::vec3(1.8f, 1.2f, 0.5f));
+            for (const glm::mat4& m : outSconces)
+                sconce.draw(shader, m);
             for (const glm::vec3& tp : xmasTrees)
             {
                 if (glm::distance(camera.position, tp) > 110.0f) continue;
