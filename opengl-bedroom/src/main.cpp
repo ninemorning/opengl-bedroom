@@ -69,6 +69,31 @@ bool w4WasDown = false;
 bool w5WasDown = false;
 
 bool gWasDown = false;
+bool qWasDown = false;
+
+struct Exhibit
+{
+    const char* key;
+    glm::vec3 pos;
+    float radius;
+};
+
+const Exhibit EXHIBITS[] = {
+    { "gate", glm::vec3(-31.0f, 1.6f, 7.0f), 5.0f },
+    { "cabin", glm::vec3(-1.65f, 1.6f, 5.0f), 2.2f },
+    { "fireplace", glm::vec3(2.45f, 0.8f, -1.0f), 2.4f },
+    { "wreath", glm::vec3(2.66f, 1.95f, -1.0f), 2.4f },
+    { "rug", glm::vec3(0.72f, 0.05f, -0.85f), 2.2f },
+    { "clock", glm::vec3(-0.55f, 1.6f, 2.53f), 2.0f },
+    { "window", glm::vec3(0.5f, 1.6f, -2.75f), 2.6f },
+    { "tree", glm::vec3(2.5f, 1.2f, 1.9f), 2.2f },
+    { "bed", glm::vec3(-2.6f, 0.7f, -1.7f), 2.2f },
+    { "desk", glm::vec3(0.5f, 0.9f, 2.36f), 1.8f },
+    { "backyard", glm::vec3(1.6f, 1.0f, -5.6f), 3.0f }
+};
+const int EXHIBIT_COUNT = sizeof(EXHIBITS) / sizeof(EXHIBITS[0]);
+int nearExhibit = -1;
+int openCard = -1;
 float precip = 0.6f;
 float fireLevel = 1.0f;
 float sparkBurst = 0.0f;
@@ -241,6 +266,12 @@ void processInput(GLFWwindow* window, float dt)
     if (glfwGetKey(window, GLFW_KEY_ESCAPE) == GLFW_PRESS)
         glfwSetWindowShouldClose(window, true);
 
+    if (keyPressedOnce(window, GLFW_KEY_Q, qWasDown))
+    {
+        if (openCard >= 0) openCard = -1;
+        else if (nearExhibit >= 0) openCard = nearExhibit;
+    }
+
     if (keyPressedOnce(window, GLFW_KEY_1, w1WasDown)) weather = 0;
     if (keyPressedOnce(window, GLFW_KEY_2, w2WasDown)) weather = 1;
     if (keyPressedOnce(window, GLFW_KEY_3, w3WasDown)) weather = 2;
@@ -401,6 +432,32 @@ unsigned int loadTexture(const char* path)
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 1, 1, 0, GL_RGB, GL_UNSIGNED_BYTE, gray);
     }
     glGenerateMipmap(GL_TEXTURE_2D);
+    return tex;
+}
+
+unsigned int loadUiTexture(const std::string& path)
+{
+    unsigned int tex;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    int w, h, ch;
+    unsigned char* data = stbi_load(path.c_str(), &w, &h, &ch, 4);
+    if (data)
+    {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+        stbi_image_free(data);
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
+    else
+    {
+        std::cout << "Failed to load UI texture: " << path << std::endl;
+        unsigned char clear[4] = { 0, 0, 0, 0 };
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, clear);
+    }
     return tex;
 }
 
@@ -892,6 +949,27 @@ int main()
     Shader starShader("shaders/star.vert", "shaders/star.frag");
     unsigned int stars = createStars(STAR_COUNT);
     Shader sparkShader("shaders/spark.vert", "shaders/spark.frag");
+    Shader uiShader("shaders/ui.vert", "shaders/ui.frag");
+    std::vector<unsigned int> cardTex, promptTex;
+    for (int i = 0; i < EXHIBIT_COUNT; i++)
+    {
+        cardTex.push_back(loadUiTexture(std::string("assets/ui/card_") + EXHIBITS[i].key + ".png"));
+        promptTex.push_back(loadUiTexture(std::string("assets/ui/prompt_") + EXHIBITS[i].key + ".png"));
+    }
+    unsigned int uiVAO, uiVBO;
+    {
+        float uiQuad[12] = { 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1 };
+        glGenVertexArrays(1, &uiVAO);
+        glGenBuffers(1, &uiVBO);
+        glBindVertexArray(uiVAO);
+        glBindBuffer(GL_ARRAY_BUFFER, uiVBO);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(uiQuad), uiQuad, GL_STATIC_DRAW);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void*)0);
+        glEnableVertexAttribArray(0);
+        glBindVertexArray(0);
+    }
+    float cardFade = 0.0f, promptFade = 0.0f;
+    int shownCard = 0, shownPrompt = 0;
     unsigned int sparks = createSparks(SPARK_COUNT);
     unsigned int emptyVAO;
     glGenVertexArrays(1, &emptyVAO);
@@ -1835,6 +1913,66 @@ int main()
 
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
+
+        {
+            nearExhibit = -1;
+            float best = 0.75f;
+            for (int i = 0; i < EXHIBIT_COUNT; i++)
+            {
+                glm::vec3 to = EXHIBITS[i].pos - camera.position;
+                float dist = glm::length(to);
+                if (dist > EXHIBITS[i].radius) continue;
+                float facing = dist < 0.6f ? 1.0f : glm::dot(camera.front, to / dist);
+                if (facing > best)
+                {
+                    best = facing;
+                    nearExhibit = i;
+                }
+            }
+            if (openCard >= 0 && glm::distance(camera.position, EXHIBITS[openCard].pos) > EXHIBITS[openCard].radius + 0.8f)
+                openCard = -1;
+
+            if (openCard >= 0) shownCard = openCard;
+            if (nearExhibit >= 0) shownPrompt = nearExhibit;
+            float k = glm::min(dt * 10.0f, 1.0f);
+            cardFade += ((openCard >= 0 ? 1.0f : 0.0f) - cardFade) * k;
+            promptFade += ((openCard < 0 && nearExhibit >= 0 ? 1.0f : 0.0f) - promptFade) * k;
+
+            glDisable(GL_DEPTH_TEST);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            uiShader.use();
+            uiShader.setInt("tex", 0);
+            glActiveTexture(GL_TEXTURE0);
+            glBindVertexArray(uiVAO);
+            if (cardFade > 0.01f)
+            {
+                float ch = 0.42f * fbH;
+                float cw = ch * 1000.0f / 470.0f;
+                if (cw > 0.62f * fbW) { cw = 0.62f * fbW; ch = cw * 470.0f / 1000.0f; }
+                float x0 = fbW - cw - 0.03f * fbH;
+                float y0 = 0.04f * fbH - (1.0f - cardFade) * 0.03f * fbH;
+                uiShader.setVec2("rectPos", glm::vec2(x0 / fbW * 2.0f - 1.0f, y0 / fbH * 2.0f - 1.0f));
+                uiShader.setVec2("rectSize", glm::vec2(cw / fbW * 2.0f, ch / fbH * 2.0f));
+                uiShader.setFloat("opacity", cardFade);
+                glBindTexture(GL_TEXTURE_2D, cardTex[shownCard]);
+                glDrawArrays(GL_TRIANGLES, 0, 6);
+            }
+            if (promptFade > 0.01f)
+            {
+                float ph = 0.065f * fbH;
+                float pw = ph * 640.0f / 72.0f;
+                float x0 = (fbW - pw) / 2.0f;
+                float y0 = 0.1f * fbH;
+                uiShader.setVec2("rectPos", glm::vec2(x0 / fbW * 2.0f - 1.0f, y0 / fbH * 2.0f - 1.0f));
+                uiShader.setVec2("rectSize", glm::vec2(pw / fbW * 2.0f, ph / fbH * 2.0f));
+                uiShader.setFloat("opacity", promptFade);
+                glBindTexture(GL_TEXTURE_2D, promptTex[shownPrompt]);
+                glDrawArrays(GL_TRIANGLES, 0, 6);
+            }
+            glEnable(GL_DEPTH_TEST);
+            glDisable(GL_BLEND);
+        }
 
         glfwSwapBuffers(window);
         glfwPollEvents();

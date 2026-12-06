@@ -165,6 +165,8 @@
     <None Include="shaders\snow.vert" />
     <None Include="shaders\spark.frag" />
     <None Include="shaders\spark.vert" />
+    <None Include="shaders\ui.frag" />
+    <None Include="shaders\ui.vert" />
     <None Include="shaders\star.frag" />
     <None Include="shaders\star.vert" />
   </ItemGroup>

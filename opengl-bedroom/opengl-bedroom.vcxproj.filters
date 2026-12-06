@@ -61,6 +61,12 @@
     <None Include="shaders\rain.vert">
       <Filter>资源文件</Filter>
     </None>
+    <None Include="shaders\ui.vert">
+      <Filter>资源文件</Filter>
+    </None>
+    <None Include="shaders\ui.frag">
+      <Filter>资源文件</Filter>
+    </None>
     <None Include="shaders\star.frag">
       <Filter>资源文件</Filter>
     </None>
