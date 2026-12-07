@@ -18,6 +18,35 @@ uniform float alpha;
 uniform float exposure;
 uniform float furLayer;
 uniform float glassMode;
+uniform samplerCube shadowMap0;
+uniform samplerCube shadowMap1;
+uniform float farPlane;
+
+const vec3 shadowOffsets[20] = vec3[](
+    vec3(1, 1, 1), vec3(1, -1, 1), vec3(-1, -1, 1), vec3(-1, 1, 1),
+    vec3(1, 1, -1), vec3(1, -1, -1), vec3(-1, -1, -1), vec3(-1, 1, -1),
+    vec3(1, 1, 0), vec3(1, -1, 0), vec3(-1, -1, 0), vec3(-1, 1, 0),
+    vec3(1, 0, 1), vec3(-1, 0, 1), vec3(1, 0, -1), vec3(-1, 0, -1),
+    vec3(0, 1, 1), vec3(0, -1, 1), vec3(0, -1, -1), vec3(0, 1, -1)
+);
+
+float shadowFactor(samplerCube map, vec3 lp, vec3 n)
+{
+    vec3 d = FragPos + n * 0.02 - lp;
+    float current = length(d);
+    if (current > farPlane)
+        return 1.0;
+    float bias = 0.03 + 0.004 * current;
+    float radius = 0.008 + 0.006 * current;
+    float lit = 0.0;
+    for (int k = 0; k < 20; k++)
+    {
+        float closest = texture(map, d + shadowOffsets[k] * radius).r * farPlane;
+        if (current - bias <= closest)
+            lit += 1.0;
+    }
+    return lit / 20.0;
+}
 
 vec3 pointLight(int i, vec3 color, vec3 n, vec3 v)
 {
@@ -27,7 +56,15 @@ vec3 pointLight(int i, vec3 color, vec3 n, vec3 v)
     float att = 1.0 / (1.0 + 0.09 * dist + 0.032 * dist * dist);
     vec3 diffuse = max(dot(n, l), 0.0) * color;
     vec3 specular = pow(max(dot(n, h), 0.0), 32.0) * 0.15 * color;
-    return (diffuse + specular) * lightColor[i] * lightIntensity[i] * att;
+    vec3 result = (diffuse + specular) * lightColor[i] * lightIntensity[i] * att;
+    if (lightIntensity[i] > 0.0 && dot(n, l) > 0.0)
+    {
+        if (i == 0)
+            result *= shadowFactor(shadowMap0, lightPos[0], n);
+        else if (i == 2)
+            result *= shadowFactor(shadowMap1, lightPos[2], n);
+    }
+    return result;
 }
 
 void main()

@@ -34,6 +34,32 @@ public:
         glDeleteShader(fs);
     }
 
+    Shader(const char* vertexPath, const char* geometryPath, const char* fragmentPath)
+    {
+        std::string vCode = readFile(vertexPath);
+        std::string gCode = readFile(geometryPath);
+        std::string fCode = readFile(fragmentPath);
+        unsigned int vs = compile(GL_VERTEX_SHADER, vCode.c_str(), vertexPath);
+        unsigned int gs = compile(GL_GEOMETRY_SHADER, gCode.c_str(), geometryPath);
+        unsigned int fs = compile(GL_FRAGMENT_SHADER, fCode.c_str(), fragmentPath);
+        id = glCreateProgram();
+        glAttachShader(id, vs);
+        glAttachShader(id, gs);
+        glAttachShader(id, fs);
+        glLinkProgram(id);
+        int ok;
+        glGetProgramiv(id, GL_LINK_STATUS, &ok);
+        if (!ok)
+        {
+            char log[1024];
+            glGetProgramInfoLog(id, 1024, nullptr, log);
+            std::cout << "Shader link error:\n" << log << std::endl;
+        }
+        glDeleteShader(vs);
+        glDeleteShader(gs);
+        glDeleteShader(fs);
+    }
+
     void use() const { glUseProgram(id); }
     void setInt(const char* name, int v) const { glUniform1i(glGetUniformLocation(id, name), v); }
     void setFloat(const char* name, float v) const { glUniform1f(glGetUniformLocation(id, name), v); }

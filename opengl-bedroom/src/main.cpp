@@ -1524,6 +1524,76 @@ int main()
         liName[i] = "lightIntensity[" + std::to_string(3 + i) + "]";
     }
 
+    const int SHADOW_SIZE = 1024;
+    const float SHADOW_FAR = 25.0f;
+    Shader shadowShader("shaders/shadow.vert", "shaders/shadow.geom", "shaders/shadow.frag");
+    unsigned int shadowCube[2], shadowFBO[2];
+    {
+        const glm::vec3 shadowLights[2] = { ceilingPos, firePos };
+        glm::mat4 shadowProj = glm::perspective(glm::radians(90.0f), 1.0f, 0.05f, SHADOW_FAR);
+        const glm::vec3 dirs[6] = { {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1} };
+        const glm::vec3 ups[6] = { {0, -1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, -1, 0} };
+        glGenTextures(2, shadowCube);
+        glGenFramebuffers(2, shadowFBO);
+        for (int k = 0; k < 2; k++)
+        {
+            glBindTexture(GL_TEXTURE_CUBE_MAP, shadowCube[k]);
+            for (int f = 0; f < 6; f++)
+                glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, GL_DEPTH_COMPONENT, SHADOW_SIZE, SHADOW_SIZE, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+            glBindFramebuffer(GL_FRAMEBUFFER, shadowFBO[k]);
+            glFramebufferTexture(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadowCube[k], 0);
+            glDrawBuffer(GL_NONE);
+            glReadBuffer(GL_NONE);
+
+            glViewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            glEnable(GL_DEPTH_TEST);
+            shadowShader.use();
+            shadowShader.setInt("tex", 0);
+            shadowShader.setVec3("lightPos", shadowLights[k]);
+            shadowShader.setFloat("farPlane", SHADOW_FAR);
+            for (int f = 0; f < 6; f++)
+            {
+                std::string name = "shadowMatrices[" + std::to_string(f) + "]";
+                shadowShader.setMat4(name.c_str(), shadowProj * glm::lookAt(shadowLights[k], shadowLights[k] + dirs[f], ups[f]));
+            }
+            glActiveTexture(GL_TEXTURE0);
+            drawSurfaces(shadowShader, quad, 6, room);
+            drawSurfaces(shadowShader, cube, 36, furniture);
+            drawSurfaces(shadowShader, cube, 36, cabinOut);
+            for (const Prop& p : props)
+            {
+                if (k == 0 && p.model == &ceilingLamp) continue;
+                p.model->draw(shadowShader, placeModel(*p.model, p.pos, p.yaw, p.scale));
+            }
+            tree.draw(shadowShader, makeModel(glm::vec3(2.5f, 0.0f, 1.9f), 0.0f, glm::vec3(0, 1, 0), glm::vec3(0.22f)));
+            frame.draw(shadowShader, frameMat);
+            grandClock.draw(shadowShader, clockMat);
+            ukulele.draw(shadowShader, ukuleleMat);
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        int w, h;
+        glfwGetFramebufferSize(window, &w, &h);
+        glViewport(0, 0, w, h);
+
+        shader.use();
+        shader.setInt("shadowMap0", 1);
+        shader.setInt("shadowMap1", 2);
+        shader.setFloat("farPlane", SHADOW_FAR);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, shadowCube[0]);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_CUBE_MAP, shadowCube[1]);
+        glActiveTexture(GL_TEXTURE0);
+    }
+
     float bobPhase = 0.0f;
     float bobAmp = 0.0f;
     float fallTime = 0.0f;
