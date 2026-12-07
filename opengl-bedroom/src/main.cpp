@@ -48,8 +48,6 @@ bool firstMouse = true;
 
 bool lampOn = true;
 bool ceilingOn = true;
-bool lWasDown = false;
-bool kWasDown = false;
 bool fWasDown = false;
 bool eWasDown = false;
 
@@ -57,7 +55,6 @@ bool inBed = false;
 bool onSofa = false;
 bool doorOpen = false;
 float doorAngle = 0.0f;
-bool snowmanHugged = false;
 bool onBench = false;
 bool onArmchair = false;
 
@@ -294,82 +291,74 @@ void processInput(GLFWwindow* window, float dt)
     if (keyPressedOnce(window, GLFW_KEY_E, eWasDown))
     {
         glm::vec3 doorPos(-1.65f, 1.05f, DOOR_Z);
-        if (glm::distance(camera.position, doorPos) < 3.0f)
+        glm::vec3 deskLampPos = DESK_POS + glm::vec3(0.35f, 1.2f, 0.12f);
+        bool inside = std::abs(camera.position.x) < ROOM_W / 2 && std::abs(camera.position.z) < ROOM_D / 2;
+        if (glm::distance(camera.position, doorPos) < 2.2f)
         {
             if (!(doorOpen && doorGap.check(camera.position, 0.45f)))
                 doorOpen = !doorOpen;
         }
+        else if (glm::distance(camera.position, deskLampPos) < 1.8f)
+            lampOn = !lampOn;
+        else if (inside)
+            ceilingOn = !ceilingOn;
     }
 
     if (keyPressedOnce(window, GLFW_KEY_F, fWasDown))
     {
-        glm::vec3 bedPos(-2.6f, 1.2f, -1.71f);
-        glm::vec3 sofaPos = SOFA_POS + glm::vec3(0.0f, 1.0f, 0.0f);
-        glm::vec3 snowmanPos(SNOWMAN_X, 1.0f, SNOWMAN_Z);
-        glm::vec3 deskLampPos = DESK_POS + glm::vec3(0.35f, 1.2f, 0.12f);
-        float distBench = glm::distance(camera.position, BENCH_POS + glm::vec3(0.0f, 1.0f, 0.0f));
-        float distArmchair = glm::distance(camera.position, ARMCHAIR_POS + glm::vec3(0.0f, 1.0f, 0.0f));
-
-        float distBed = glm::distance(camera.position, bedPos);
-        float distSofa = glm::distance(camera.position, sofaPos);
-        float distSnowman = glm::distance(camera.position, snowmanPos);
-        float distLamp = glm::distance(camera.position, deskLampPos);
-
-        if (onBench || (!inBed && !onSofa && !onArmchair && distBench < 2.0f))
+        if (inBed || onSofa || onArmchair || onBench)
         {
-            onBench = !onBench;
-            if (onBench)
-            {
-                camera.position = BENCH_POS + glm::vec3(0.0f, 1.1f, -0.05f);
-                camera.yaw = -90.0f;
-                camera.pitch = 0.0f;
-                camera.look(0.0f, 0.0f);
-            }
+            if (inBed) camera.position = glm::vec3(-1.5f, 1.6f, -1.0f);
+            else if (onSofa) camera.position = glm::vec3(0.4f, 1.6f, 0.8f);
+            else if (onArmchair) camera.position = ARMCHAIR_POS + glm::vec3(0.0f, 1.6f, -0.8f);
             else camera.position = BENCH_POS + glm::vec3(0.0f, 1.6f, -0.9f);
+            inBed = onSofa = onArmchair = onBench = false;
         }
-        else if (onArmchair || (!inBed && !onSofa && distArmchair < 1.3f))
+        else
         {
-            onArmchair = !onArmchair;
-            if (onArmchair)
+            const glm::vec3 seatPos[4] = {
+                glm::vec3(-2.6f, 1.2f, -1.71f),
+                SOFA_POS + glm::vec3(0.0f, 1.0f, 0.0f),
+                ARMCHAIR_POS + glm::vec3(0.0f, 1.0f, 0.0f),
+                BENCH_POS + glm::vec3(0.0f, 1.0f, 0.0f)
+            };
+            const float seatRange[4] = { 2.5f, 2.2f, 1.5f, 2.0f };
+            int seat = -1;
+            float best = 1e9f;
+            for (int i = 0; i < 4; i++)
             {
-                camera.position = ARMCHAIR_POS + glm::vec3(0.0f, 1.15f, 0.05f);
-                camera.yaw = 90.0f;
-                camera.pitch = -15.0f;
-                camera.look(0.0f, 0.0f);
+                float d = glm::distance(camera.position, seatPos[i]);
+                if (d < seatRange[i] && d < best) { best = d; seat = i; }
             }
-            else camera.position = ARMCHAIR_POS + glm::vec3(0.0f, 1.6f, -0.8f);
-        }
-        else if (distLamp < 2.0f)
-        {
-            lampOn = !lampOn;
-        }
-        else if (distBed < 2.5f)
-        {
-            inBed = !inBed;
-            onSofa = false;
-            if (inBed) camera.position = glm::vec3(-2.6f, 1.0f, -1.9f);
-            else camera.position = glm::vec3(-1.5f, 1.6f, -1.0f);
-        }
-        else if (distSofa < 2.2f)
-        {
-            onSofa = !onSofa;
-            inBed = false;
-            if (onSofa)
+            if (seat == 0)
             {
+                inBed = true;
+                camera.position = glm::vec3(-2.6f, 1.0f, -1.9f);
+            }
+            else if (seat == 1)
+            {
+                onSofa = true;
                 camera.position = SOFA_POS + glm::vec3(0.05f, 1.1f, 0.0f);
                 camera.yaw = 0.0f;
                 camera.pitch = -5.0f;
                 camera.look(0.0f, 0.0f);
             }
-            else camera.position = glm::vec3(0.4f, 1.6f, 0.8f);
-        }
-        else if (distSnowman < 2.0f)
-        {
-            snowmanHugged = !snowmanHugged;
-        }
-        else
-        {
-            lampOn = !lampOn;
+            else if (seat == 2)
+            {
+                onArmchair = true;
+                camera.position = ARMCHAIR_POS + glm::vec3(0.0f, 1.15f, 0.05f);
+                camera.yaw = 90.0f;
+                camera.pitch = -15.0f;
+                camera.look(0.0f, 0.0f);
+            }
+            else if (seat == 3)
+            {
+                onBench = true;
+                camera.position = BENCH_POS + glm::vec3(0.0f, 1.1f, -0.05f);
+                camera.yaw = -90.0f;
+                camera.pitch = 0.0f;
+                camera.look(0.0f, 0.0f);
+            }
         }
     }
 
@@ -404,8 +393,6 @@ void processInput(GLFWwindow* window, float dt)
     camera.position.x = glm::clamp(camera.position.x, -75.0f, 75.0f);
     camera.position.z = glm::clamp(camera.position.z, -75.0f, 85.0f);
 
-    if (keyPressedOnce(window, GLFW_KEY_L, lWasDown)) lampOn = !lampOn;
-    if (keyPressedOnce(window, GLFW_KEY_K, kWasDown)) ceilingOn = !ceilingOn;
 }
 
 unsigned int loadTexture(const char* path)
